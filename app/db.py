@@ -53,6 +53,7 @@ _CONV_COLUMNS = frozenset(
         "delivery_pending",
         "confirmacion_pendiente",
         "avance_at",
+        "handoff_ofrecido_at",
     }
 )
 
@@ -82,6 +83,7 @@ def _conv_from_row(row: asyncpg.Record) -> Conversation:
         delivery_pending=row.get("delivery_pending") or "",
         confirmacion_pendiente=bool(row.get("confirmacion_pendiente")),
         avance_at=row.get("avance_at"),
+        handoff_ofrecido_at=row.get("handoff_ofrecido_at"),
     )
 
 

@@ -107,6 +107,10 @@ class Conversation:
     # 14 mensajes, aunque estuviera comprando (caso real provider 05, 2026-11-17:
     # cerró el turno en que el cliente agregó OMEGA 3 al carrito).
     avance_at: datetime | None = None
+    # Cuándo el agente OFRECIÓ pasar la conversación a un humano ("¿te comunico con un
+    # asistente?"). Si el cliente responde "Sí", se deriva de verdad en vez de caer en el
+    # guard de carrito vacío.
+    handoff_ofrecido_at: datetime | None = None
 
 
 @dataclass

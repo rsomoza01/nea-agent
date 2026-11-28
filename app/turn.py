@@ -1310,6 +1310,17 @@ async def run_turn(
         # Antes el guard de abajo reemplazaba el "✅ Agregado ×N" por el menú, así que
         # el cliente nunca sabía si la selección se había aplicado (provider 36,
         # 2026-11-27: pidió 2 cajas, vio el menú, y el resumen decía 1 y después 3).
+        # SELLO DE LA OFERTA DE HANDOFF: si la respuesta ofrece pasar a un humano, se
+        # recuerda para que el próximo "Sí" derive de verdad.
+        try:
+            if clean and _ofrece_handoff(clean):
+                logger.info("el agente ofreció un pase a un humano — se sella")
+                await ctx.store.update_conversation(
+                    conv.id, handoff_ofrecido_at=utcnow()
+                )
+        except Exception:  # nunca romper el envío por el sello
+            logger.warning("no se pudo sellar la oferta de handoff", exc_info=True)
+
         if (
             farmacia
             and clean
@@ -1817,6 +1828,27 @@ async def _tool_loop(
         and _es_confirmacion_resumen(user_text)
         and not runtime._conv.confirmacion_pendiente
     ):
+        # ¿ESTE "SÍ" ACEPTA UN PASE A UN HUMANO? Entonces se deriva, no se le dice que su
+        # pedido está vacío.
+        _ofrecido = getattr(runtime._conv, "handoff_ofrecido_at", None)
+        if _ofrecido is not None:
+            try:
+                _vigente = (utcnow() - _ofrecido).total_seconds() < 45 * 60
+            except Exception:
+                _vigente = False
+            if _vigente:
+                logger.info(
+                    "handoff ofrecido + confirmación: derivo al auxiliar (en vez de 'carrito vacío')"
+                )
+                await _safe_handoff(ctx, str(runtime._crm_conv_id), "modelo")
+                await ctx.store.update_conversation(
+                    runtime._conv.id, handoff_ofrecido_at=None
+                )
+                await _send(
+                    ctx, runtime._conv.id, runtime._crm_conv_id,
+                    MENSAJE_HANDOFF_CONFIRMADO,
+                )
+                return None
         logger.info("carrito vacío + confirmación: no hay pedido que confirmar — pido el medicamento")
         await _send(
             ctx, runtime._conv.id, runtime._crm_conv_id,
@@ -4460,6 +4492,27 @@ def _resumen_corto_de_entrega(conv: Any) -> str:
         return "para retirar en farmacia"
     return ""
 
+
+# OFERTA DE PASE A UN HUMANO. El cliente contesta "Sí" y hay que derivar de verdad: antes
+# ese "Sí" caía en el guard de carrito vacío ("Todavía no tienes nada en el pedido").
+# Caso real (provider 36, 2026-11-28 12:53).
+_RE_OFRECE_HANDOFF = re.compile(
+    r"\b(?:comunicar|comunico|comunique|pasar|paso|pase|conectar|conecto|conecte|"
+    r"contactar|contacto|contacte|derivar|derivo|derive|transferir|transfiero|transfiera)"
+    r"\s+con\s+(?:un|una|el|la)\s+"
+    r"(?:asistente|asesor|auxiliar|humano|persona|compa[nñ]er[oa]|farmac[eé]utico)",
+    re.IGNORECASE,
+)
+
+
+def _ofrece_handoff(texto: str) -> bool:
+    return bool(_RE_OFRECE_HANDOFF.search(texto or ""))
+
+
+MENSAJE_HANDOFF_CONFIRMADO = (
+    "Listo ✅ Ya avisé a un auxiliar de la farmacia con tu consulta; "
+    "en un momento te escribe por aquí mismo con el dato confirmado."
+)
 
 MENSAJE_CARRITO_VACIO_AL_CONFIRMAR = (
     "Todavía no tienes nada en el pedido 🙂\n\n"
