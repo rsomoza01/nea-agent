@@ -971,6 +971,7 @@ async def run_turn(
         and final_text
         and not runtime.med_not_found
         and not _es_despedida_o_handoff(final_text)
+        and _tiene_medicamento_con_precio(final_text)
     ):
         # Quitar frases redundantes del LLM que duplican el bloque estándar
         # ("Si deseas agregarlo a tu carrito...", "indícame cuántas cajas").
@@ -986,6 +987,19 @@ async def run_turn(
                 len(runtime.last_products),
             )
             final_text += "\n\n" + MENSAJE_SUGERIDO_CARRITO
+
+    # EL PIE SOLO SI HAY ALGO QUE AGREGAR. El pie puede venir del backstop de arriba o
+    # del propio LLM (que lo copia del historial): en ambos casos sobra cuando la
+    # respuesta no ofrece ningún medicamento con precio.
+    if (
+        final_text
+        and MENSAJE_SUGERIDO_CARRITO in final_text
+        and not _tiene_medicamento_con_precio(final_text)
+    ):
+        logger.info(
+            "pie de carrito QUITADO: la respuesta no ofrece ningún medicamento con precio"
+        )
+        final_text = _quitar_pie_carrito_duplicado(final_text).rstrip()
 
     # Backstop determinista del RESUMEN del carrito: si este turno se llamó
     # ver_carrito (el cliente pidió el resumen o dijo LISTO) y el carrito tiene
@@ -7641,6 +7655,24 @@ _RE_SEP_LISTA = re.compile(
     r"|[?!]+",
     re.IGNORECASE,
 )
+
+
+_RE_ITEM_CON_PRECIO = re.compile(r"\$\s*\d")
+_RE_ITEM_NUMERADO = re.compile(r"💊\s*\d+\.")
+
+
+def _tiene_medicamento_con_precio(texto: str) -> bool:
+    """¿La respuesta ofrece al menos UN medicamento numerado con precio en USD?
+
+    El pie del carrito ("👉 Para agregar al carrito…") solo tiene sentido si hay algo
+    que agregar. Caso real (provider 33, 2026-11-28 12:36): el cliente preguntó por
+    Imazol spray y Zolpidex, el agente contestó que no los tenía y PEGÓ el pie igual:
+
+        "De Imazol no manejo spray… Y Zolpidex no me aparece en el catálogo…
+         👉 Para agregar al carrito: quiero X cajas de la opción Z …"
+    """
+    t = texto or ""
+    return bool(_RE_ITEM_NUMERADO.search(t)) and bool(_RE_ITEM_CON_PRECIO.search(t))
 
 
 def _sin_motivo(texto: str) -> str:
