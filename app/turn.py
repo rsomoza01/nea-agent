@@ -7587,6 +7587,8 @@ _VERBOS_MOTIVO = re.compile(
     r"disponibilidad|disponibilidad|gustaria|gustaría|me gustaria|me gustaría|"
     r"conocer|saber|consultar|cotizar|cotizacion|cotización|informacion|información|"
     r"xfavor|x favor|porfavor|por favor|porfa|xfa|favor|deseo|desearia|desearía|"
+    r"saludo|saludos|cost[oa]|cost[oó]|costaria|costaría|cuestan|que cuesta|"
+    r"tendran|tendrán|tendra|tendrá|tendrian|tendrían|gracias|"
     r"queria|quería|necesitaria|necesitaría|ayuda|ayudame|ayúdame|"
     # "¿CÓMO SE LLAMA?" NO ES PARTE DEL NOMBRE. El cliente identifica el producto
     # ("llamados ilana", "el medicamento se llama ilana") y ese verbo quedaba pegado al
@@ -7623,6 +7625,11 @@ _RE_SEP_LISTA = re.compile(
     # Se excluye con LOOKBEHIND ('vitamina' 8 letras, 'vit' 3: longitudes fijas, válidas).
     r"|(?:(?<!vitamina)(?<!vit)\s+e\s+)"
     r"|(?:ademas|además)"
+    # ALTERNATIVA: "inflapred o biopred" son DOS productos, no uno. Caso real (provider 33,
+    # 2026-11-28 09:48): el cliente preguntó "tendrán disponible inflapred o biopred?" y el
+    # término quedó "saludos inflapred biopred"; no encontró nada y el agente respondió
+    # "¿Cuál es el medicamento que buscas?" cuando el cliente lo acababa de decir.
+    r"|(?:\s+o\s+)"
     # FIN DE FRASE: son DOS peticiones distintas. Caso real (provider 32, 2026-10-29):
     #     "Precio de la macrodantina?? Voy a querer una vitamina C de la opción 9"
     # se buscaba como UN medicamento ('macrodantina vitamina c 9') y el cliente recibía
