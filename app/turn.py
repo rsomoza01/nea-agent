@@ -7587,7 +7587,11 @@ _VERBOS_MOTIVO = re.compile(
     r"disponibilidad|disponibilidad|gustaria|gustaría|me gustaria|me gustaría|"
     r"conocer|saber|consultar|cotizar|cotizacion|cotización|informacion|información|"
     r"xfavor|x favor|porfavor|por favor|porfa|xfa|favor|deseo|desearia|desearía|"
-    r"saludo|saludos|cost[oa]|cost[oó]|costaria|costaría|cuestan|que cuesta|"
+    # SALUDO SUELTO. "Hola buenos días tendrá el medicamento Meropenen…" dejaba el término
+    # "HOLA TENDRA" y el cliente leía "⚠️ No disponibles: HOLA TENDRA" (provider 33,
+    # 2026-11-28 12:21). "buenos días" ya se quitaba; "hola" no.
+    r"saludo|saludos|hola|buen\s+d[ií]a|buenas|que\s+tal|qu[eé]\s+tal|"
+    r"cost[oa]|cost[oó]|costaria|costaría|cuestan|que cuesta|"
     r"tendran|tendrán|tendra|tendrá|tendrian|tendrían|gracias|"
     r"queria|quería|necesitaria|necesitaría|ayuda|ayudame|ayúdame|"
     # "¿CÓMO SE LLAMA?" NO ES PARTE DEL NOMBRE. El cliente identifica el producto
