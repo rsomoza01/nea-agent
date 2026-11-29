@@ -3913,17 +3913,38 @@ class ToolRuntime:
                 # se cancela: ahora SÍ hay productos que ofrecer.
                 self._cancelar_handoff_por_no_disponible()
                 await self._log_med_query(nombre, alternativas, added_to_cart=False)
+                # CÓMO PRESENTARLO. El nivel de match lo decide el cruce por registro oficial
+                # (PA + dosis + forma): presentar un jarabe como si fuera la tableta pedida es
+                # exactamente el error que el cliente no perdona.
+                match = getattr(self, "equivalente_match", None)
+                pa = ", ".join(getattr(self, "principio_activo_resuelto", [])) or "el mismo principio activo"
+                if match == "exacto":
+                    instruccion = (
+                        f"'{nombre}' NO está en el catálogo, pero SÍ hay {pa} con la MISMA "
+                        "dosis y la MISMA presentación. Dilo así: 'no tengo <nombre>, pero "
+                        "tengo <producto> — mismo principio activo, misma dosis y misma "
+                        "presentación'. Ofrece el precio (USD y Bs) y pregunta si le sirve."
+                    )
+                elif match == "forma_distinta":
+                    instruccion = (
+                        f"'{nombre}' NO está, pero hay {pa} con la MISMA dosis en OTRA "
+                        "presentación. Avísalo explícitamente ('mismo principio activo y "
+                        "dosis, pero viene en <forma>') y PREGUNTA si le sirve antes de "
+                        "agregar. NUNCA lo presentes como si fuera lo que pidió."
+                    )
+                else:
+                    instruccion = (
+                        f"'{nombre}' NO está, pero hay {pa} con la MISMA dosis; el catálogo "
+                        "no detalla la presentación. Dilo con esa reserva y ofrece confirmar "
+                        "con el auxiliar antes de agregar."
+                    )
                 return {
                     "ok": True,
                     "products": alternativas,
                     "provider": data.get("provider"),
                     "principio_activo": True,
-                    "instrucciones": (
-                        f"'{nombre}' NO está como tal en el catálogo, pero su PRINCIPIO ACTIVO "
-                        "SÍ está disponible. Presenta estas alternativas por principio activo "
-                        "con su nombre exacto y precio (USD y Bs). NUNCA digas 'no disponible' "
-                        "sin ofrecerlas primero."
-                    ),
+                    "match": match,
+                    "instrucciones": instruccion,
                 }
             self.med_not_found = True
             # LA BÚSQUEDA FALLIDA INVALIDA LA LISTA ANTERIOR. `last_products` guarda la
@@ -4269,6 +4290,34 @@ class ToolRuntime:
                 break
         return dentro[:3]
 
+    def _normalizar_equivalentes(self, eq: dict[str, Any]) -> list[dict[str, Any]]:
+        """Adapta las alternativas del endpoint al contrato interno de productos.
+
+        El endpoint devuelve `{id, nombre, precio, precioBs, principiosActivos, dosis, forma,
+        match}`; el resto del turno (lista, carrito, `last_options`) espera
+        `{producto, nombre, precio, precioBs, productId}`. Se conserva `match` para que el
+        mensaje distinga «mismo PA, dosis y presentación» de «mismo PA y dosis, otra forma».
+        """
+        salida: list[dict[str, Any]] = []
+        for a in (eq.get("alternativas") or []):
+            nombre = str(a.get("nombre") or "").strip()
+            if not nombre:
+                continue
+            salida.append(
+                {
+                    "producto": nombre,
+                    "nombre": nombre,
+                    "productId": a.get("id"),
+                    "precio": a.get("precio"),
+                    "precioBs": a.get("precioBs"),
+                    "principiosActivos": a.get("principiosActivos") or [],
+                    "dosis": a.get("dosis"),
+                    "forma": a.get("forma"),
+                    "match": a.get("match"),
+                }
+            )
+        return salida
+
     async def _buscar_por_principio_activo(self, nombre: str) -> list[dict[str, Any]]:
         """Si la marca no está en el catálogo, pide al LLM el PRINCIPIO ACTIVO
         (p. ej. 'depomedrol' → 'metilprednisolona') y lo busca en el catálogo.
@@ -4279,14 +4328,39 @@ class ToolRuntime:
         """
         if not self._provider_id:
             return []
-        # SIN ALIAS CURADO NO HAY CERTEZA. Medido en vivo con tráfico real (provider 05,
-        # 2026-11-06): la MISMA palabra dio tres principios distintos en tres turnos —
-        # 'vivacina' → doxiciclina, sertralina y ácido ascórbico. El LLM no sabe qué marca
-        # es y adivina por parecido. La regla del negocio es explícita: cuando la respuesta
-        # no es precisa, mejor no ofrecer productos incoherentes. Por eso el mapeo
-        # automático marca→principio solo se usa si viene de la tabla curada
-        # (`app/aliases.py` + `med_aliases` en la BD); si no, se responde que no se tiene y
-        # se pide el nombre de la caja.
+        # ── 1) REGISTRO OFICIAL (determinista) ──────────────────────────────────────
+        # El CRM resuelve el principio activo en `medicamentos_inhrr` (22.811 registros,
+        # 12.341 vigentes) y lo cruza contra el catálogo ENRIQUECIDO del tenant por
+        # principio activo + dosis + forma. Mismo dato que se buscaba con el LLM, pero sin
+        # adivinar: 'fentioina' (typo) o 'loganil' resuelven igual, y 'vivacina' no resuelve
+        # porque no está en el registro.
+        #
+        # Este camino NO necesita el candado de alias curados: el alias existía porque el
+        # LLM inventaba el principio activo ("la misma palabra dio tres principios distintos
+        # en tres turnos"). Aquí la fuente es el registro oficial.
+        self.equivalente_match = None
+        self.principio_activo_resuelto = []
+        try:
+            eq = await self._ctx.crm.get_equivalente(self._provider_id, nombre)
+        except Exception as exc:  # noqa: BLE001 — nunca romper el turno por esto
+            logger.warning("principio activo: endpoint equivalente falló (%s)", exc)
+            eq = {}
+        alternativas_oficiales = self._normalizar_equivalentes(eq)
+        if alternativas_oficiales:
+            self.equivalente_match = (
+                (eq.get("alternativas") or [{}])[0].get("match")
+            )
+            self.principio_activo_resuelto = list(eq.get("principioActivo") or [])
+            logger.info(
+                "principio activo: '%s' → %s (%d alternativa(s), match=%s)",
+                nombre, self.principio_activo_resuelto, len(alternativas_oficiales),
+                self.equivalente_match,
+            )
+            return alternativas_oficiales
+
+        # ── 2) LEGADO: alias curado + LLM ───────────────────────────────────────────
+        # Solo si el registro oficial no reconoció el término. Se mantiene el candado
+        # original sin relajarlo.
         from app import aliases as _aliases
 
         if not _aliases.es_alias(nombre):

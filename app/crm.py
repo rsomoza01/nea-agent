@@ -356,6 +356,44 @@ class CrmClient:
                 p["producto"] = p["nombre"]
         return data
 
+    async def get_equivalente(
+        self, provider_id: str, termino: str, limit: int = 5
+    ) -> dict[str, Any]:
+        """Alternativas del MISMO principio activo dentro del catálogo del tenant.
+
+        GET /api/bot/equivalente?providerId=&termino=&limit=
+
+        El CRM resuelve el principio activo en el registro oficial del INHRR y cruza contra
+        el catálogo ENRIQUECIDO (`principiosActivos`, `dosisValor`, `formaCanonica`). Es la
+        pieza que faltaba para un caso como Fenitoína 100 mg: el catálogo no la tiene por
+        nombre, pero sí puede tener la misma molécula, dosis y presentación con otra marca.
+
+        Reglas del CRM (no se relajan aquí): dosis distinta NO es equivalente; el set de
+        principios activos debe ser idéntico (diosmina ≠ diosmina + hesperidina).
+
+        Devuelve `{principioActivo, dosis, forma, alternativas: [...], sin_equivalente}`
+        o `{}` si el CRM falla — nunca rompe el turno.
+        """
+        if not provider_id or not termino:
+            return {}
+        try:
+            resp = await self._request(
+                "GET",
+                "/api/bot/equivalente",
+                params={"providerId": provider_id, "termino": termino, "limit": limit},
+            )
+        except Exception as exc:  # noqa: BLE001 — el turno no debe caerse por esto
+            logger.warning("crm: equivalente de '%s' falló (%s)", termino, exc)
+            return {}
+        if resp.status_code != 200:
+            logger.warning("crm: equivalente devolvió %s", resp.status_code)
+            return {}
+        data = resp.json() or {}
+        for a in data.get("alternativas") or []:
+            a.setdefault("producto", a.get("nombre"))
+            a.setdefault("productId", a.get("id"))
+        return data
+
     async def get_medicamento_oficial(self, nombre: str, limit: int = 5) -> dict[str, Any] | None:
         """Ficha oficial del INHRR (SISMED) para un nombre comercial.
 
