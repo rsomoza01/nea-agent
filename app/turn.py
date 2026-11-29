@@ -226,8 +226,32 @@ async def conversation_lock(ctx: AppContext, identity: str) -> AsyncIterator[Non
 
 
 async def handle_flush(ctx: AppContext, identity: str, items: list[Any]) -> None:
-    """Callback del coalescer — nunca propaga excepciones."""
+    """Callback del coalescer — nunca propaga excepciones.
+
+    SI YA HAY UN TURNO EN VUELO, LOS MENSAJES SE REAGRUPAN — no abren un turno nuevo.
+
+    Caso real (provider 36, 2026-11-29 12:06): la clienta mandó "Buenas tardes" + "¿tienen
+    ese medicamento en esa presentación?" + la foto de la caja en pocos segundos. El primer
+    turno estaba respondiendo cuando llegó el resto, así que el lock los dejó esperando y
+    cada grupo produjo SU PROPIA respuesta:
+
+        1) "Gracias, Miriam 🙏 Ya vi la caja: Fenitoína 100 mg… no está en nuestro catálogo.
+            ¿Es para un tratamiento de alguien de la casa…?"
+        2) "No lo tengo en el catálogo, Miriam… ¿Te aviso por aquí cuando tenga respuesta?"
+
+    Dos burbujas para una sola consulta, con dos ofertas distintas (indagar vs derivar).
+    Reagrupar los deja en la ráfaga del turno siguiente: el cliente lee UNA respuesta.
+    """
     try:
+        lock = ctx.turn_locks.get(identity)
+        if lock is not None and lock.locked() and ctx.coalescer is not None:
+            logger.info(
+                "coalescer: turno en vuelo — %d mensaje(s) se reagrupan para una sola respuesta",
+                len(items),
+            )
+            for it in items:
+                ctx.coalescer.add(identity, it)
+            return
         async with conversation_lock(ctx, identity):
             await run_turn(ctx, identity, items)
     except Exception:
