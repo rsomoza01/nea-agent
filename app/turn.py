@@ -1822,6 +1822,23 @@ async def _tool_loop(
             runtime._conv.id, session_hours=ctx.settings.cart_session_hours
         )
     ) if farmacia else False
+    # CIERRE PURO: "Gracias", "ok gracias", "muchas gracias". No hay nada que buscar, y
+    # repetir la última lista se lee como que el agente no escucha. Caso real (2026-11-28
+    # 09:56): tras "Gracias 🙌🏻" el agente volvió a mandar la lista de GULAPER entera.
+    # NO aplica a "LISTO" (ese sí abre el resumen del carrito) ni con pedido a medias.
+    _cierre_texto = _texto_cliente_sin_marcadores(user_text) or ""
+    if (
+        farmacia
+        and carrito_vacio_ahora
+        and _lead_esta_cerrando(_cierre_texto)
+        and "listo" not in _cierre_texto.lower()
+        and not runtime._conv.confirmacion_pendiente
+        and not runtime._conv.delivery_pending
+    ):
+        logger.info("cierre puro del lead — respondo el cierre breve (no repito la lista)")
+        await _send(ctx, runtime._conv.id, runtime._crm_conv_id, MENSAJE_CIERRE_BREVE)
+        return None
+
     if (
         farmacia
         and carrito_vacio_ahora
@@ -4512,6 +4529,10 @@ def _ofrece_handoff(texto: str) -> bool:
 MENSAJE_HANDOFF_CONFIRMADO = (
     "Listo ✅ Ya avisé a un auxiliar de la farmacia con tu consulta; "
     "en un momento te escribe por aquí mismo con el dato confirmado."
+)
+
+MENSAJE_CIERRE_BREVE = (
+    "¡Con gusto! 🙌 Si necesitas algo más, aquí estoy."
 )
 
 MENSAJE_CARRITO_VACIO_AL_CONFIRMAR = (
@@ -7665,6 +7686,14 @@ _VERBOS_MOTIVO = re.compile(
     # ("llamados ilana", "el medicamento se llama ilana") y ese verbo quedaba pegado al
     # término: el agente respondía "⚠️ No disponibles en el catálogo: LLAMADOS ILANA,
     # 600MG" (provider 33, 2026-11-27 20:26).
+    # CÓMO QUIERE EL EQUIVALENTE, no el nombre. Caso real (2026-11-28 09:54):
+    #   "ASI LOGANIL PERO, MISMOS COMPONENTES PREFERIBLEMENTE 100ML"
+    # → "⚠️ No disponibles en el catálogo: ASI LOGANIL PERO, MISMOS COMPONENTES
+    #    PREFERIBLEMENTE 100ML". El cliente está describiendo el producto que quiere
+    #    ("igual pero de 100 ml"), no nombrando otro fármaco.
+    r"mismos?\s+componentes|componentes|preferiblemente|preferible|de\s+preferencia|"
+    r"lo\s+mismo|equivalente|equivalencia|similar|parecido|sustituto|gen[eé]rico\s+de|"
+    r"asi|así|pero|caja|exactamente|misma\s+presentacion|misma\s+presentación|"
     r"llamado|llamada|llamados|llamadas|llama|llaman|se llama|denominado|denominada|"
     r"conocido como|nombre|medicamento|medicamentos|producto|productos|"
     r"disponible|disponibles|disponen|disponemos|tienen|tienes|tiene|tenemos|"
