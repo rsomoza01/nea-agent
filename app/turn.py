@@ -650,6 +650,11 @@ async def run_turn(
     # presentaciones (inyectables, gel, gotas oftálmicas, supositorios) en vez de responder al
     # envío. Se contesta al ENVÍO: con carrito armado, se guarda 'delivery' y se pide la
     # dirección; sin carrito, se confirma que hay delivery y se pregunta qué producto y a dónde.
+    # EQUIVALENTE POR COMPONENTE: "mismos componentes", "lo mismo pero de 100 ml".
+    if farmacia and _pide_equivalente(_texto_cliente_sin_marcadores(user_text) or ""):
+        if await _resolver_equivalente_por_componente(ctx, runtime, user_text):
+            return None
+
     # RECETA A MANO O ILEGIBLE PRIMERO. Este turno ya no tiene nada que buscar ni que
     # enviar: se avisa al cliente y se registra el handoff. Sin esta prioridad, el
     # marcador de la imagen (que dice "no prometas enviarle fotos") disparaba el backstop
@@ -6280,6 +6285,140 @@ def _build_state_block(
 
     lines.append("Usa este estado para responder con coherencia. NO inventes productos, precios ni cantidades que no estén aquí.")
     return "\n".join(lines)
+
+
+# ── EQUIVALENTE POR COMPONENTE ───────────────────────────────────────────────
+# "ASI LOGANIL PERO, MISMOS COMPONENTES PREFERIBLEMENTE 100ML": el cliente no nombra otro
+# fármaco, describe el que quiere. Si la farmacia no tiene LOGANIL, lo correcto es resolver
+# su PRINCIPIO ACTIVO en el catálogo oficial del INHRR y buscar el equivalente en el tenant.
+# Antes eso dependía de que el modelo recordara la composición — y G5 lo veta sin respaldo
+# (provider 36, 2026-11-28).
+_RE_PIDE_EQUIVALENTE = re.compile(
+    r"\b(?:mismos?\s+componentes|mismo\s+componente|misma\s+composicion|misma\s+composición|"
+    r"lo\s+mismo|equivalente|equivalencia|similar|parecido|sustituto|"
+    r"igual\s+(?:pero|que)|algo\s+as[ií]|otro\s+que\s+tenga)\b",
+    re.IGNORECASE,
+)
+_RE_DOSIS_O_VOLUMEN = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|g|gr|ml|cc|ui|%)\b", re.I)
+
+
+def _pide_equivalente(texto: str) -> bool:
+    """¿El cliente pide un equivalente ('mismos componentes', 'lo mismo pero de 100 ml')?"""
+    return bool(_RE_PIDE_EQUIVALENTE.search(texto or ""))
+
+
+# El INHRR guarda el principio activo con la SAL delante ("S- CARBOXIMETILCISTEINA",
+# "CLORHIDRATO DE X") y con combinaciones separadas por guion. El catálogo de la farmacia
+# usa el nombre pelado ("CARBOXIMETILCISTEINA 250 MG"): sin limpiar, la búsqueda da 0.
+_RE_SAL_INICIAL = re.compile(
+    r"^(?:s|r|l|d|dl)\s*-\s*|^(?:clorhidrato|bromhidrato|mesilato|sulfato|fumarato|"
+    r"tartrato|maleato|citrato|fosfato|succinato|acetato|sodico|sodica|potasico|potasica)"
+    r"\s+(?:de\s+)?",
+    re.IGNORECASE,
+)
+
+
+def _principio_activo_buscable(pa: str) -> str:
+    """'S- CARBOXIMETILCISTEINA' → 'CARBOXIMETILCISTEINA'; combinaciones → primer componente."""
+    t = (pa or "").strip()
+    if " - " in t:
+        t = t.split(" - ")[0].strip()
+    previo = None
+    while previo != t:
+        previo = t
+        t = _RE_SAL_INICIAL.sub("", t).strip(" -,.")
+    return t
+
+
+def _nombre_sin_dosis(termino: str) -> str:
+    """'loganil 100ml' → 'loganil' (la dosis/volumen no identifica la marca)."""
+    t = _RE_DOSIS_O_VOLUMEN.sub(" ", termino or "")
+    return " ".join(t.split())
+
+
+async def _resolver_equivalente_por_componente(
+    ctx: Any, runtime: Any, user_text: str
+) -> bool:
+    """Resuelve el equivalente por principio activo y responde. True = turno atendido.
+
+    Pasos:
+      1. el producto tal cual NO está en el catálogo de la farmacia (si está, flujo normal);
+      2. el INHRR dice qué principio activo tiene;
+      3. se busca ese principio activo en el catálogo del tenant;
+      4. se responde la lista avisando de dónde sale la equivalencia.
+    """
+    cliente = _texto_cliente_sin_marcadores(user_text) or ""
+    base = _nombre_sin_dosis(
+        _extraer_termino_medicamento(_sin_motivo(cliente)) or ""
+    )
+    if not base or not _termino_es_medicamento_plausible(base):
+        return False
+    provider = getattr(runtime, "_provider_id", None)
+    if not provider:
+        return False
+
+    # 1) ¿lo tiene la farmacia? entonces no hay nada que sustituir
+    try:
+        directo = await ctx.crm.get_products(provider, q=base, limit=8)
+    except Exception:  # noqa: BLE001
+        return False
+    if directo.get("products"):
+        return False
+
+    # 2) principio activo oficial
+    oficial = await ctx.crm.get_medicamento_oficial(base)
+    if not oficial:
+        logger.info("equivalente: '%s' no está en el catálogo oficial del INHRR", base)
+        return False
+    pa = (oficial.get("principioActivo") or "").strip()
+    if not pa:
+        logger.info("equivalente: '%s' está en el INHRR pero sin principio activo", base)
+        return False
+
+    # 3) equivalente en el catálogo del tenant (con el nombre PELADO del principio activo)
+    pa_busqueda = _principio_activo_buscable(pa) or pa
+    try:
+        eq = await ctx.crm.get_products(provider, q=pa_busqueda, limit=8)
+    except Exception:  # noqa: BLE001
+        return False
+    productos = [p for p in (eq.get("products") or []) if isinstance(p.get("precio"), (int, float))]
+    if not productos:
+        logger.info(
+            "equivalente: '%s' es %s pero la farmacia no tiene ninguno de ese componente",
+            base, pa,
+        )
+        # Se le dice al cliente el dato oficial sin prometer stock: es información real.
+        await _send(
+            ctx, runtime._conv.id, runtime._crm_conv_id,
+            f"*{base.upper()}* es *{pa_busqueda.capitalize()}*, pero en este momento no tengo ningún "
+            f"producto con ese componente. ¿Quieres que busque otra alternativa?",
+        )
+        return True
+
+    logger.info(
+        "equivalente: '%s' → %s (%d productos en el catálogo de la farmacia)",
+        base, pa, len(productos),
+    )
+    productos.sort(key=lambda p: p.get("precio") or 0)
+    runtime.last_products = productos
+    runtime.last_product = productos[0]
+    runtime.last_options = productos
+    runtime.last_term = pa
+    # El título y la nota usan el nombre BUSCABLE (sin la sal delante): "S- CARBOXIMETIL-
+    # CISTEINA" en el encabezado se lee como si el medicamento fuera otro.
+    nota = (
+        f"💡 *{base.upper()}* es *{pa_busqueda.capitalize()}*. "
+        "Te muestro lo que tengo con ese componente:"
+    )
+    texto = _formatear_receta([(pa_busqueda.upper(), productos)], nota=nota)
+    try:
+        await ctx.store.update_conversation(
+            runtime._conv.id, last_options=productos, last_term=pa,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("no se pudieron guardar las opciones del equivalente", exc_info=True)
+    await _send(ctx, runtime._conv.id, runtime._crm_conv_id, texto)
+    return True
 
 
 def _es_despedida_o_handoff(texto: str) -> bool:

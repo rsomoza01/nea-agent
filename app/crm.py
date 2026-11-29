@@ -356,6 +356,37 @@ class CrmClient:
                 p["producto"] = p["nombre"]
         return data
 
+    async def get_medicamento_oficial(self, nombre: str, limit: int = 5) -> dict[str, Any] | None:
+        """Ficha oficial del INHRR (SISMED) para un nombre comercial.
+
+        GET /api/bot/medicamento-oficial?nombre=&limit=
+        Sirve para resolver el PRINCIPIO ACTIVO de un producto que la farmacia no tiene y
+        así buscar el equivalente por componente — el cliente que dice "mismos componentes"
+        no está nombrando otro fármaco, está describiendo el que quiere.
+
+        Devuelve el primer registro `{ef, nombre, principioActivo, principiosActivos,
+        indicaciones, posologia, vigente}` o None. Nunca rompe el turno.
+        """
+        if not nombre:
+            return None
+        try:
+            resp = await self._request(
+                "GET", "/api/bot/medicamento-oficial",
+                params={"nombre": nombre, "limit": limit},
+            )
+        except CrmError as exc:
+            logger.info("medicamento-oficial no disponible: %s", exc)
+            return None
+        if resp.status_code != 200:
+            logger.info("medicamento-oficial devolvió %s", resp.status_code)
+            return None
+        try:
+            data = resp.json()
+        except Exception:  # noqa: BLE001
+            return None
+        meds = data.get("medicamentos") or []
+        return meds[0] if meds else None
+
     async def get_providers(self, provider_id: str) -> dict[str, Any]:
         """Info de la farmacia del tenant (dirección, horario, ciudad)."""
         resp = await self._request(
