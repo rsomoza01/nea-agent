@@ -465,6 +465,11 @@ class MemoryStore:
 
     async def update_conversation(self, conversation_id: int, **fields: Any) -> None:
         conv = self.conversations[conversation_id]
+        # PARIDAD CON PgStore: al guardar la lista de opciones se sella su fecha. Sin esto,
+        # en memoria la lista parecía caducada (`last_options_at` None) y el turno siguiente
+        # no podía resolver "opción N" ni "el de 4 dólares" — los tests mentían.
+        if "last_options" in fields and "last_options_at" not in fields:
+            fields["last_options_at"] = utcnow()
         for key, value in fields.items():
             setattr(conv, key, value)
 

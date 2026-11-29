@@ -650,6 +650,25 @@ async def run_turn(
     # presentaciones (inyectables, gel, gotas oftálmicas, supositorios) en vez de responder al
     # envío. Se contesta al ENVÍO: con carrito armado, se guarda 'delivery' y se pide la
     # dirección; sin carrito, se confirma que hay delivery y se pregunta qué producto y a dónde.
+    # ELECCIÓN POR PRECIO ("el de 4 dólares"): se traduce a la opción numerada que el resto
+    # del flujo ya sabe procesar (agregar al carrito, cantidades, resumen).
+    if farmacia and runtime.last_options:
+        _idx = _opcion_por_precio(_texto_cliente_sin_marcadores(user_text) or "", runtime.last_options)
+        if _idx:
+            logger.info(
+                "el cliente eligió por PRECIO — se resuelve como 'opción %d' (%s)",
+                _idx, runtime.last_options[_idx - 1].get("producto"),
+            )
+            user_text = f"quiero 1 caja de la opción {_idx}"
+
+    # EL LOCAL ESTÁ CERRADO (el cliente está afuera). Se atiende con un mensaje honesto y
+    # handoff: nunca se le dice que "debería estar abierta".
+    if farmacia and _RE_REPORTA_CERRADO.search(_texto_cliente_sin_marcadores(user_text) or ""):
+        logger.info("el cliente reporta el local cerrado — aviso al equipo, sin afirmar horario")
+        await _send(ctx, runtime._conv.id, runtime._crm_conv_id, MENSAJE_LOCAL_CERRADO)
+        await _safe_handoff(ctx, str(runtime._crm_conv_id), "modelo")
+        return None
+
     # EQUIVALENTE POR COMPONENTE: "mismos componentes", "lo mismo pero de 100 ml".
     if farmacia and _pide_equivalente(_texto_cliente_sin_marcadores(user_text) or ""):
         if await _resolver_equivalente_por_componente(ctx, runtime, user_text):
@@ -4536,6 +4555,23 @@ MENSAJE_HANDOFF_CONFIRMADO = (
     "en un momento te escribe por aquí mismo con el dato confirmado."
 )
 
+# EL CLIENTE ESTÁ EN LA PUERTA Y DICE QUE ESTÁ CERRADO. Afirmarle "el horario es 8-6,
+# así que debería estar abierta" es contradecir a quien está mirando la reja (provider 36,
+# 2026-11-29 10:31). No se puede verificar desde el chat: se reconoce, se avisa al equipo y
+# se registra el handoff.
+_RE_REPORTA_CERRADO = re.compile(
+    r"\b(?:farmacia|local|negocio|tienda|esto)\s+(?:est[aá]n?\s+)?cerrad[oa]\b|"
+    r"\bcerrad[oa]\s+(?:la\s+)?(?:farmacia|local|negocio)\b|"
+    r"\bno\s+(?:est[aá]n?\s+)?(?:abiert[oa]|abrieron)\b",
+    re.IGNORECASE,
+)
+
+MENSAJE_LOCAL_CERRADO = (
+    "Gracias por avisar 🙏 No puedo verificar desde aquí si la farmacia está abierta, "
+    "así que ya dejé el aviso al equipo para que te atiendan en cuanto puedan.\n\n"
+    "Tu pedido queda registrado y lo procesan al abrir."
+)
+
 MENSAJE_CIERRE_BREVE = (
     "¡Con gusto! 🙌 Si necesitas algo más, aquí estoy."
 )
@@ -6302,6 +6338,39 @@ _RE_PIDE_EQUIVALENTE = re.compile(
 _RE_DOSIS_O_VOLUMEN = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|g|gr|ml|cc|ui|%)\b", re.I)
 
 
+# ELECCIÓN POR PRECIO: "Si el de 4 dólares". El cliente ya vio la lista y elige por precio
+# en vez de por número de opción; sin esto el turno se iba al guard de "otro fármaco" y
+# respondía "⚠️ No tengo 4 DOLARES AKI AFUERA" (provider 36, 2026-11-29 10:26).
+_RE_PRECIO_ELEGIDO = re.compile(
+    r"\b(?:el|la|los|las)?\s*(?:de|por|a)\s*\$?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*"
+    r"(?:d[oó]lares|usd|bol[ií]vares)?\b",
+    re.IGNORECASE,
+)
+
+
+def _opcion_por_precio(texto: str, opciones: list[dict[str, Any]] | None) -> int | None:
+    """Número de opción (1-based) que coincide con el precio que dijo el cliente.
+
+    Devuelve None si no menciona precio, si no hay opciones o si hay más de una coincidencia.
+    """
+    if not opciones:
+        return None
+    m = _RE_PRECIO_ELEGIDO.search(texto or "")
+    if not m:
+        return None
+    try:
+        valor = float(m.group(1).replace(",", "."))
+    except ValueError:
+        return None
+    if valor <= 0:
+        return None
+    coins = [
+        i + 1 for i, p in enumerate(opciones)
+        if isinstance(p.get("precio"), (int, float)) and abs(float(p["precio"]) - valor) <= 0.06
+    ]
+    return coins[0] if len(coins) == 1 else None
+
+
 def _pide_equivalente(texto: str) -> bool:
     """¿El cliente pide un equivalente ('mismos componentes', 'lo mismo pero de 100 ml')?"""
     return bool(_RE_PIDE_EQUIVALENTE.search(texto or ""))
@@ -7833,6 +7902,13 @@ _VERBOS_MOTIVO = re.compile(
     r"mismos?\s+componentes|componentes|preferiblemente|preferible|de\s+preferencia|"
     r"lo\s+mismo|equivalente|equivalencia|similar|parecido|sustituto|gen[eé]rico\s+de|"
     r"asi|así|pero|caja|exactamente|misma\s+presentacion|misma\s+presentación|"
+    # DÓNDE ESTÁ EL CLIENTE, no qué medicamento pide. Caso real (provider 36,
+    # 2026-11-29): "Si el de 4 dólares estoy aki afuera" → "⚠️ No tengo 4 DOLARES AKI
+    # AFUERA"; "Es un paquetito verde no tengo la caja aki" → "⚠️ No tengo PAQUETITO
+    # VERDE AKI". Son el contexto de una compra en el mostrador.
+    r"aki|aqu[ií]|ac[aá]|afuera|fuera|estoy|estamos|esperando|"
+    r"d[oó]lares|bol[ií]vares|paquetito|paquete|retirar|retiro|"
+    r"cerrad[oa]|farmacia|verde|blanco|azul|rojo|amarillo|"
     r"llamado|llamada|llamados|llamadas|llama|llaman|se llama|denominado|denominada|"
     r"conocido como|nombre|medicamento|medicamentos|producto|productos|"
     r"disponible|disponibles|disponen|disponemos|tienen|tienes|tiene|tenemos|"
