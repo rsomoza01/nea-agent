@@ -850,6 +850,12 @@ async def run_turn(
             runtime.last_products_term or runtime.last_term or "",
             "\n\n" + MENSAJE_SUGERIDO_CARRITO,
         )
+        # EQUIVALENTE POR PRINCIPIO ACTIVO: el cliente pidió LOGANIL y la lista trae GULAPER.
+        # Sin este encabezado el mensaje titula con la alternativa y parece que le vendimos
+        # lo que pidió. `_lista_con_aviso` no siempre detecta el ausente cuando el término
+        # lleva dosis y forma ("loganil 250 mg jarabe"), así que aquí el aviso es explícito.
+        if getattr(runtime, "busqueda_por_principio", False):
+            final_text = _aviso_sustitucion(runtime) + "\n\n" + final_text
 
     # Backstop de lista desordenada: si el LLM enumeró TODOS los productos
     # pero en un orden distinto al canónico (precio ascendente), reemplazamos
@@ -871,6 +877,20 @@ async def run_turn(
             runtime.last_products_term or runtime.last_term or "",
             "\n\n" + MENSAJE_SUGERIDO_CARRITO,
         )
+
+    # Guard del EQUIVALENTE: si la respuesta viene de una sustitución por principio activo y
+    # no aclara que lo pedido no está, se antepone el aviso. El cliente pidió LOGANIL; la
+    # lista trae GULAPER. Titular solo con la alternativa es venderle otra cosa sin decirlo.
+    if (
+        farmacia
+        and final_text
+        and getattr(runtime, "busqueda_por_principio", False)
+        and runtime.last_products
+        and not _niega_disponibilidad(final_text)
+        and "mismo principio activo" not in final_text.lower()
+    ):
+        logger.info("guard equivalente: la respuesta no aclara la sustitución — antepongo el aviso")
+        final_text = _aviso_sustitucion(runtime) + "\n\n" + final_text
 
     # Backstop de formato no canónico: el LLM enumeró los productos pero con
     # su propio estilo (markdown, $ con punto, sin 💊 ni Bs). Se reemplaza por
@@ -8469,6 +8489,26 @@ def _aviso_no_lo_tengo(term: str, ausente: str) -> str:
     if resto_util:
         return f"⚠️ No tengo {ausente.upper()}. De {resto.upper()} hay esto:"
     return f"⚠️ No tengo {ausente.upper()}."
+
+
+def _aviso_sustitucion(runtime: Any) -> str:
+    """Encabezado que deja claro que la lista es una ALTERNATIVA, no lo que se pidió.
+
+    Caso real (provider 36): el cliente pide LOGANIL 250 mg jarabe y el catálogo tiene
+    GULAPER — mismo principio activo, misma dosis, misma presentación. Sin este aviso la
+    respuesta titula «GULAPER» a secas y el cliente cree que se le vendió su LOGANIL.
+    """
+    pedido = str(
+        getattr(runtime, "last_products_term", None) or getattr(runtime, "last_term", "") or ""
+    ).strip()
+    pa = ", ".join(getattr(runtime, "principio_activo_resuelto", None) or [])
+    base = f"No tengo {pedido.upper()}" if pedido else "No tengo ese medicamento"
+    if pa:
+        return (
+            f"{base} en el catálogo, pero sí tengo el mismo principio activo "
+            f"({pa.title()}) con la misma dosis y presentación:"
+        )
+    return f"{base} en el catálogo, pero sí tengo su equivalente:"
 
 
 def _lista_con_aviso(
