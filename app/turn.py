@@ -180,6 +180,12 @@ LISTA_PRECIOS_TTL_HORAS = 24
 # —el cliente eligió de una lista que sigue siendo su referencia—, pero preguntarle por
 # opciones de hace siete horas es no escuchar que acaba de escribir «hola».
 OPCIONES_VIGENTES_HORAS = 2
+
+# A partir de cuántas horas un pedido pendiente se saluda como «la última vez quedó un
+# pedido… ¿lo retomamos?» en vez de darlo por vivo. El carrito sigue en su ventana de
+# sesión (12 h por defecto), pero un pedido de la mañana ya no está «en curso»: darlo por
+# vivo hace que el cliente crea que estamos esperando algo que él ya dejó.
+PEDIDO_VIEJO_HORAS = 4
 CONTEXT_ATTEMPTS = 3  # el relay puede tardar un instante en aterrizar en el CRM
 
 # Comando de pruebas: reinicia la memoria de ESA conversación. Disponible SOLO
@@ -1973,9 +1979,16 @@ async def _tool_loop(
         )
         if _items_previos:
             _ent = _resumen_corto_de_entrega(runtime._conv)
+            _horas = _horas_del_pedido(runtime._conv)
+            _viejo = _horas is not None and _horas > PEDIDO_VIEJO_HORAS
+            logger.info(
+                "saludo suelto: pedido de %s h — %s",
+                f"{_horas:.1f}" if _horas is not None else "antigüedad desconocida",
+                "lo doy por viejo y pregunto si lo retomamos" if _viejo else "sigue en curso",
+            )
             await _send(
                 ctx, runtime._conv.id, runtime._crm_conv_id,
-                MENSAJE_SALUDO_CON_PEDIDO.format(
+                (MENSAJE_SALUDO_PEDIDO_VIEJO if _viejo else MENSAJE_SALUDO_CON_PEDIDO).format(
                     n=len(_items_previos), entrega=f" ({_ent})" if _ent else ""
                 ),
             )
@@ -4692,6 +4705,21 @@ _PALABRAS_SALUDO = frozenset({
 _CORE_SALUDO = frozenset({"hola", "holi", "holaa", "buenas", "buenos", "buen", "saludos", "saludo", "epa", "hey"})
 
 
+def _horas_del_pedido(conv: Any) -> float | None:
+    """Horas desde el último AVANCE real del pedido (None si no hay sello).
+
+    Se usa `avance_at`, que se sella al ofrecer la lista, mover el carrito, elegir la
+    entrega o mostrar el resumen: es el «esto sigue vivo» del hilo. `updated_at` no sirve
+    porque lo mueve cualquier mensaje, incluido el saludo que estamos contestando.
+    """
+    sello = getattr(conv, "avance_at", None)
+    if sello is None:
+        return None
+    if getattr(sello, "tzinfo", None) is None:
+        sello = sello.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - sello).total_seconds() / 3600.0
+
+
 def _es_saludo_suelto(texto: str) -> bool:
     """¿El mensaje es SOLO un saludo, sin consulta ni cifras detrás?
 
@@ -4784,6 +4812,12 @@ MENSAJE_SALUDO = (
 MENSAJE_SALUDO_CON_PEDIDO = (
     "¡Hola de nuevo! 👋 Tu pedido quedó con {n} producto(s){entrega}.\n\n"
     "¿Lo confirmas con un *SI* o quieres agregar otro medicamento?"
+)
+
+MENSAJE_SALUDO_PEDIDO_VIEJO = (
+    "¡Hola! 👋 La última vez quedó un pedido con {n} producto(s){entrega}, pero ya pasó "
+    "un rato.\n\n"
+    "¿Lo retomamos o buscas otro medicamento?"
 )
 
 MENSAJE_CARRITO_VACIO_AL_CONFIRMAR = (

@@ -25,8 +25,11 @@ from app import guards
 from app.turn import (
     MENSAJE_SALUDO,
     MENSAJE_SALUDO_CON_PEDIDO,
+    MENSAJE_SALUDO_PEDIDO_VIEJO,
     OPCIONES_VIGENTES_HORAS,
+    PEDIDO_VIEJO_HORAS,
     _es_saludo_suelto,
+    _horas_del_pedido,
 )
 
 
@@ -98,6 +101,42 @@ def test_la_plantilla_de_opciones_no_se_usa_con_lista_vieja():
     assert plantilla(lista, ahora - timedelta(minutes=10)) == guards.TPL_VERIFICACION_CATALOGO_CON_LISTA
     # sin lista → genérica
     assert plantilla([], None) == guards.TPL_VERIFICACION_CATALOGO
+
+
+def test_pedido_viejo_se_saluda_como_retomable():
+    """Un pedido de la mañana no se da por vivo: se pregunta si lo retomamos."""
+    class _Conv:
+        pass
+
+    ahora = datetime.now(timezone.utc)
+    conv = _Conv()
+
+    conv.avance_at = ahora - timedelta(hours=7, minutes=23)   # el caso del 04
+    horas = _horas_del_pedido(conv)
+    assert horas is not None and horas > PEDIDO_VIEJO_HORAS
+    texto = MENSAJE_SALUDO_PEDIDO_VIEJO.format(n=1, entrega=" (con delivery a tu dirección)")
+    assert "La última vez quedó un pedido" in texto
+    assert "¿Lo retomamos o buscas otro medicamento?" in texto
+    # Un pedido viejo NO se ofrece confirmar: eso supone que sigue en curso.
+    assert "¿Lo confirmas" not in texto
+
+    conv.avance_at = ahora - timedelta(minutes=25)
+    horas = _horas_del_pedido(conv)
+    assert horas is not None and horas <= PEDIDO_VIEJO_HORAS
+    texto = MENSAJE_SALUDO_CON_PEDIDO.format(n=1, entrega="")
+    assert "¿Lo confirmas con un *SI*" in texto
+
+
+def test_sin_sello_de_avance_no_se_puede_afirmar_que_sea_viejo():
+    class _Conv:
+        avance_at = None
+
+    assert _horas_del_pedido(_Conv()) is None
+
+
+def test_el_umbral_del_pedido_viejo_es_razonable():
+    """Ni tan corto que un pedido en curso parezca abandonado, ni tan largo que sea de ayer."""
+    assert 2 <= PEDIDO_VIEJO_HORAS <= 8
 
 
 def test_la_ventana_de_vigencia_es_corta():
