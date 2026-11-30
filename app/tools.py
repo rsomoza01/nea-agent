@@ -2543,6 +2543,10 @@ class ToolRuntime:
         # agregar directo cuando hay UNA sola presentación (una sola opción no se
         # pregunta: se agrega).
         self.cantidad_de_compra: int = 0
+        # True si la lista de opciones que hay en `last_options` es de AHORA (se cargó
+        # hace menos de OPCIONES_VIGENTES_HORAS o la llenó una búsqueda de este turno).
+        # El cierre de G6 solo pregunta «¿cuál de las opciones que te mostré?» si es así.
+        self.opciones_frescas: bool = False
         # Se enciende cuando el término se tradujo por VOCABULARIO ("tapabocas" →
         # "mascarilla"). El guard de "otro fármaco" lo consulta: cambiar de palabra
         # aquí es legítimo, como marca → principio activo.
@@ -4097,6 +4101,8 @@ class ToolRuntime:
             products,
             key=lambda p: (p.get("precio") if isinstance(p.get("precio"), (int, float)) else 0),
         )
+        # Lista recién mostrada: sirve para preguntar por ella en este mismo turno.
+        self.opciones_frescas = bool(self.last_options)
         # Si el LLM llamó handoff por un sin_resultados previo (basura), se
         # cancela: ahora SÍ hay productos que ofrecer.
         self._cancelar_handoff_por_no_disponible()

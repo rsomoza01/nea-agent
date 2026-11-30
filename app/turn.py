@@ -174,6 +174,12 @@ STALL_LOOKBACK = 40
 # sentido (el cliente sí pidió acetaminofén aquel día), pero el modelo no puede reenviar
 # precios que ya no son los de hoy.
 LISTA_PRECIOS_TTL_HORAS = 24
+
+# Cuánto vale una lista de opciones para PREGUNTAR «¿cuál de las opciones que te
+# mostré?». El TTL de `LISTA_PRECIOS_TTL_HORAS` (24 h) sirve para RESOLVER «opción 3»
+# —el cliente eligió de una lista que sigue siendo su referencia—, pero preguntarle por
+# opciones de hace siete horas es no escuchar que acaba de escribir «hola».
+OPCIONES_VIGENTES_HORAS = 2
 CONTEXT_ATTEMPTS = 3  # el relay puede tardar un instante en aterrizar en el CRM
 
 # Comando de pruebas: reinicia la memoria de ESA conversación. Disponible SOLO
@@ -661,8 +667,18 @@ async def run_turn(
                 "contexto: la lista de opciones guardada caducó (%s) — no se resuelve 'opción N' contra ella",
                 _guardada.isoformat() if _guardada else "sin fecha",
             )
+    # `opciones_frescas`: la lista es lo bastante reciente como para PREGUNTAR por ella
+    # («¿cuál de las opciones que te mostré?»). Distinto del TTL de 24 h, que solo sirve
+    # para RESOLVER una elección («la opción 3»).
     if isinstance(conv.last_options, list) and not _opts_caducadas:
         runtime.last_options = conv.last_options
+        _at_opts = getattr(conv, "last_options_at", None)
+        if _at_opts is not None:
+            if _at_opts.tzinfo is None:
+                _at_opts = _at_opts.replace(tzinfo=timezone.utc)
+            runtime.opciones_frescas = (
+                datetime.now(timezone.utc) - _at_opts
+            ) <= timedelta(hours=OPCIONES_VIGENTES_HORAS)
     elif isinstance(conv.last_options, str) and conv.last_options.strip():
         try:
             runtime.last_options = json.loads(conv.last_options)
@@ -1268,9 +1284,15 @@ async def run_turn(
             # Con una lista ya mostrada, la pregunta correcta es POR LA OPCIÓN, no
             # "¿cuál es el medicamento que buscas?".
             else:
+                # Solo se pregunta «¿cuál de las opciones que te mostré?» si la lista
+                # es de AHORA. Con una lista de hace horas esa pregunta es no escuchar
+                # al cliente (caso 04: resumen 7:39 → «hola» 15:02).
+                _opciones_al_dia = bool(runtime.last_options) and getattr(
+                    runtime, "opciones_frescas", False
+                )
                 final_text = (
                     guards.TPL_VERIFICACION_CATALOGO_CON_LISTA
-                    if runtime.last_options
+                    if _opciones_al_dia
                     else guards.TPL_VERIFICACION_CATALOGO
                 )
         # G7 — eco: el agente devuelve casi literalmente el mensaje del cliente
@@ -1985,6 +2007,43 @@ async def _tool_loop(
             MENSAJE_CARRITO_VACIO_AL_CONFIRMAR,
         )
         return None
+
+    # ── SALUDO SUELTO ──────────────────────────────────────────────────────────────
+    # "hola" horas después de un resumen. El cliente no preguntó un precio ni quiere
+    # elegir entre opciones: saluda. Sin este guard el turno va al modelo, que viendo el
+    # resumen viejo en el historial afirma un precio, G6 lo veta por falta de respaldo y
+    # el cliente recibe:
+    #     «Para no darte un precio equivocado, dime cuál de las opciones que te mostré
+    #       quieres (la 1, la 2…) y te lo confirmo.»
+    # Medido en el provider 04 (2026-11-30): resumen a las 7:39, «hola» a las 15:02.
+    if farmacia:
+        _txt_saludo = _texto_cliente_sin_marcadores(user_text) or user_text or ""
+        if _es_saludo_suelto(_txt_saludo):
+            if runtime._conv.delivery_pending == "method":
+                # Lo que quedó en el aire es el menú de entrega: se le vuelve a mostrar.
+                logger.info("saludo suelto: el menú de entrega seguía pendiente — lo repito")
+                await _preguntar_metodo_entrega(ctx, runtime)
+                return None
+            _items_saludo = await ctx.store.cart_items(
+                runtime._conv.id, session_hours=ctx.settings.cart_session_hours
+            )
+            logger.info(
+                "saludo suelto: respondo al saludo (%d producto(s) en el carrito, "
+                "confirmación pendiente=%s)", len(_items_saludo or []),
+                bool(runtime._conv.confirmacion_pendiente),
+            )
+            if _items_saludo:
+                _entrega = _resumen_corto_de_entrega(runtime._conv)
+                await _send(
+                    ctx, runtime._conv.id, runtime._crm_conv_id,
+                    MENSAJE_SALUDO_CON_PEDIDO.format(
+                        n=len(_items_saludo),
+                        entrega=f" ({_entrega})" if _entrega else "",
+                    ),
+                )
+            else:
+                await _send(ctx, runtime._conv.id, runtime._crm_conv_id, MENSAJE_SALUDO)
+            return None
 
     resuelto, texto_entrega = await _resolver_paso_entrega(
         ctx, runtime, user_text, farmacia=farmacia
@@ -4618,6 +4677,36 @@ _NEGATIVAS_CONFIRMACION = re.compile(
 )
 
 
+# Relleno que acompaña a un saludo sin aportar tema: "hola de nuevo", "buenas, otra vez".
+_RE_RELLENO_SALUDO = re.compile(
+    r"\b(?:de\s+nuevo|otra\s+vez|por\s+aca|por\s+acá|que\s+tal|como\s+estas|"
+    r"cómo\s+estás|como\s+estan|cómo\s+están|espero\s+que\s+bien|"
+    r"disculpa|disculpe|perdon|perdón|amig[oa]|senor|señor|senora|señora)\b",
+    re.IGNORECASE,
+)
+
+
+def _es_saludo_suelto(texto: str) -> bool:
+    """¿El mensaje es SOLO un saludo/cortesía, sin ninguna consulta?
+
+    'hola' → True · 'hola, tienes atamel' → False · 'hola de nuevo' → True.
+    Se quita el relleno ('de nuevo', 'otra vez', 'disculpe') antes de comparar, porque
+    `_es_solo_saludo` exige que no sobre ninguna palabra.
+    """
+    crudo = (texto or "").strip()
+    if not crudo:
+        return False
+    if _es_solo_saludo(crudo):
+        return True
+    limpio = " ".join(_RE_RELLENO_SALUDO.sub(" ", crudo).split())
+    limpio = re.sub(r"[^\w\sáéíóúüñÁÉÍÓÚÜÑ]", " ", limpio).strip()
+    if not limpio:
+        return False
+    return _es_solo_saludo(limpio) or all(
+        _es_solo_saludo(p) for p in limpio.split() if len(p) >= 3
+    )
+
+
 def _es_negativa_de_confirmacion(texto: str) -> bool:
     """¿El cliente dijo NO a la pregunta de confirmación del resumen?"""
     return bool(_NEGATIVAS_CONFIRMACION.fullmatch((texto or "").strip()))
@@ -4672,6 +4761,20 @@ MENSAJE_LOCAL_CERRADO = (
 
 MENSAJE_CIERRE_BREVE = (
     "¡Con gusto! 🙌 Si necesitas algo más, aquí estoy."
+)
+
+# ── SALUDO SUELTO ────────────────────────────────────────────────────────────────────
+# "hola" a las horas de un resumen. El cliente no preguntó un precio ni quiere elegir
+# entre opciones: saluda. Se contesta al saludo, recordando en UNA línea lo que quedó
+# pendiente para que pueda retomarlo.
+MENSAJE_SALUDO = (
+    "¡Hola! 👋 ¿Qué medicamento necesitas?\n\n"
+    "Escríbeme el nombre y te digo precio y disponibilidad."
+)
+
+MENSAJE_SALUDO_CON_PEDIDO = (
+    "¡Hola de nuevo! 👋 Tu pedido quedó con {n} producto(s){entrega}.\n\n"
+    "¿Lo confirmas con un *SI* o quieres agregar otro medicamento?"
 )
 
 MENSAJE_CARRITO_VACIO_AL_CONFIRMAR = (
