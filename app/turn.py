@@ -30,6 +30,7 @@ from app.relevancia import (
     es_relevante,
     tokens_posible_farmaco,
 )
+from app.typo_marca import alternativas_de_marca, casi_coincidencia
 from app.stall import ALERTA as STALL_ALERT, racha_vacia, sin_rumbo
 from app.profile import resolve_profile
 from app.prompt import build_system_prompt
@@ -1017,9 +1018,23 @@ async def run_turn(
                 final_text = _aviso_d + "\n\n" + final_text
 
     _aviso_forma_rt = getattr(runtime, "aviso_forma", "") or ""
+    # SI EL TÉRMINO ES UN TYPO DE LA MARCA, EL AVISO DE FORMA SOBRA. `aviso_forma` dice
+    # «⚠️ No tengo BUDECOR en gotas con ese nombre», y se antepone a una respuesta que ya
+    # está confirmando «¿Escribías BUDECORT?»: el cliente lee una negativa y una oferta de
+    # lo mismo en el mismo mensaje (provider 33, 2026-11-28 12:36).
+    _casi_rt = casi_coincidencia(
+        getattr(runtime, "last_products_term", None) or getattr(runtime, "last_term", "") or "",
+        runtime.last_products or [],
+    )
     if farmacia and final_text and _aviso_forma_rt and _aviso_forma_rt not in final_text:
-        logger.info("backstop forma: antepongo el aviso — %s", _aviso_forma_rt)
-        final_text = _aviso_forma_rt + "\n\n" + final_text
+        if _casi_rt:
+            logger.info(
+                "backstop forma: aviso omitido, '%s' ≈ %s (casi-marca)",
+                getattr(runtime, "last_term", ""), _casi_rt["marca"],
+            )
+        else:
+            logger.info("backstop forma: antepongo el aviso — %s", _aviso_forma_rt)
+            final_text = _aviso_forma_rt + "\n\n" + final_text
 
     # Aviso de VOCABULARIO: el cliente pidió "tapabocas" y el catálogo lo llama
     # mascarilla. Se le dice, para que no parezca que el agente cambió de tema.
@@ -7967,7 +7982,17 @@ _VERBOS_MOTIVO = re.compile(
     #     "⚠️ No disponibles en el catálogo: RESUMEN, AGREGAS 3 CAJAS GLYMAR 4 MG"
     r"agrega|agregas|agregar|agregale|agrégale|agregalo|agregame|agrégame|"
     r"añade|añades|añadir|añademe|añádele|"
-    r"sumale|súmale|sumame|incluye|incluyes|incluir|ponme|mete|adiciona)\b",
+    r"sumale|súmale|sumame|incluye|incluyes|incluir|ponme|mete|adiciona|"
+    # USO Y VERBOS DE EMPLEO, no el nombre del medicamento. Caso real (provider 33,
+    # 2026-11-28 12:39): la clienta precisó «En gotas que se utilizan para la
+    # nebulización» y el agente respondió
+    #     "⚠️ No tengo UTILIZAN. No te ofrezco otro medicamento parecido…"
+    # El verbo conjugado se convirtió en fármaco. OJO: 'inhalador' NO entra aquí —
+    # es la presentación del producto ('budecort inhalador' es una búsqueda válida).
+    r"utilizan|utiliza|utilizar|utilizo|se usa|se usan|usar|usando|usado|usa|usan|"
+    r"sirve|sirven|servir|nebulizar|nebuliza|nebulizacion|nebulización|"
+    r"nebulizador|inhalar|inhalacion|inhalación|aplicar|aplica|aplicado|"
+    r"tomar|toma|tomando|consumir|consumo)\b",
     re.IGNORECASE,
 )
 # Separadores de ENUMERACIÓN de medicamentos.
@@ -8511,6 +8536,40 @@ def _aviso_sustitucion(runtime: Any) -> str:
     return f"{base} en el catálogo, pero sí tengo su equivalente:"
 
 
+def respuesta_casi_marca(
+    termino: str, marca: str, alternativas: list[dict[str, Any]]
+) -> str:
+    """Confirmación cuando el cliente escribió mal el nombre pero el producto existe.
+
+    Caso real (provider 33, 2026-11-28 12:36): «Me indican precio de budecor» + «Gotas».
+    El catálogo tenía BUDECORT SOL P. INHAL 15ML ($10,42) y el agente respondió
+    «⚠️ No tengo BUDECOR» DOS VECES, titulando la lista con el nombre mal escrito.
+
+    Aquí no se niega nada: se pregunta si era esa marca y se dan hasta dos presentaciones
+    (decisión de producto) ordenadas por precio.
+    """
+    if not alternativas:
+        return ""
+    marca_txt = (marca or "").strip().upper()
+    if len(alternativas) == 1:
+        lineas = [f"¿Escribías *{marca_txt}*? Tengo este:"]
+    else:
+        lineas = [f"¿Escribías *{marca_txt}*? Tengo:"]
+    for i, p in enumerate(alternativas, 1):
+        nombre = str(p.get("producto") or p.get("nombre") or "").strip()
+        usd = p.get("precio")
+        bs = p.get("precioBs")
+        usd_s = f"${_fmt_ve(usd)}" if isinstance(usd, (int, float)) else "$—"
+        bs_s = f"Bs {_fmt_ve(bs)}" if isinstance(bs, (int, float)) else "Bs —"
+        lineas.append(f"💊 {i}. {nombre}")
+        lineas.append(f"   {usd_s}  |  {bs_s}")
+    if len(alternativas) == 1:
+        lineas.append("¿Es ese? Si buscas otra presentación, dime cuál.")
+    else:
+        lineas.append("Dime cuál te sirve (o si buscas otra presentación).")
+    return "\n".join(lineas)
+
+
 def _lista_con_aviso(
     productos: list[dict[str, Any]], term: str, cierre: str = ""
 ) -> str:
@@ -8534,6 +8593,21 @@ def _lista_con_aviso(
     El título pasa sin el token ausente, para no prometer lo que la lista no trae.
     """
     ausente = _nucleo_ausente(term, productos)
+    # ── CASI-COINCIDENCIA DE MARCA ───────────────────────────────────────────────
+    # Antes de avisar «No tengo X», comprobar si X es un typo de una marca que SÍ está.
+    # El cliente escribe «budecor» y el catálogo tiene BUDECORT: decirle «no tengo» dos
+    # veces y titular la lista con su error es lo que pasó el 28-nov (provider 33).
+    # Va aquí, y no en un backstop concreto, porque `_lista_con_aviso` es el punto único
+    # de los seis caminos que reemplazan el texto del LLM por la lista.
+    casi = casi_coincidencia(term, productos)
+    if casi:
+        alternativas = alternativas_de_marca(term, productos)
+        if alternativas:
+            logger.info(
+                "casi-marca: '%s' ≈ %s (distancia %d) — confirmo en vez de negar",
+                term, casi["marca"], casi["distancia"],
+            )
+            return respuesta_casi_marca(term, casi["marca"], alternativas) + cierre
     resto = (
         " ".join(w for w in term.split() if w.lower() != ausente.lower()).strip()
         if ausente
