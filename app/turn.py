@@ -1957,6 +1957,32 @@ async def _tool_loop(
             runtime._conv.id, session_hours=ctx.settings.cart_session_hours
         )
     ) if farmacia else False
+    # ── SALUDO SUELTO (antes del cierre: «buenas tardes» es saludo, no despedida) ──
+    _saludo_txt_previo = _texto_cliente_sin_marcadores(user_text) or user_text or ""
+    if farmacia and _es_saludo_suelto(_saludo_txt_previo):
+        if runtime._conv.delivery_pending == "method":
+            logger.info("saludo suelto: el menú de entrega seguía pendiente — lo repito")
+            await _preguntar_metodo_entrega(ctx, runtime)
+            return None
+        _items_previos = await ctx.store.cart_items(
+            runtime._conv.id, session_hours=ctx.settings.cart_session_hours
+        )
+        logger.info(
+            "saludo suelto: respondo al saludo (%d producto(s) en el carrito)",
+            len(_items_previos or []),
+        )
+        if _items_previos:
+            _ent = _resumen_corto_de_entrega(runtime._conv)
+            await _send(
+                ctx, runtime._conv.id, runtime._crm_conv_id,
+                MENSAJE_SALUDO_CON_PEDIDO.format(
+                    n=len(_items_previos), entrega=f" ({_ent})" if _ent else ""
+                ),
+            )
+        else:
+            await _send(ctx, runtime._conv.id, runtime._crm_conv_id, MENSAJE_SALUDO)
+        return None
+
     # CIERRE PURO: "Gracias", "ok gracias", "muchas gracias". No hay nada que buscar, y
     # repetir la última lista se lee como que el agente no escucha. Caso real (2026-11-28
     # 09:56): tras "Gracias 🙌🏻" el agente volvió a mandar la lista de GULAPER entera.
@@ -1966,6 +1992,10 @@ async def _tool_loop(
         farmacia
         and carrito_vacio_ahora
         and _lead_esta_cerrando(_cierre_texto)
+        # «buenas tardes» y «buen día» son SALUDOS, no despedidas: `_lead_esta_cerrando`
+        # los cuenta como cierre y el cliente que saluda recibía «¡Con gusto! 🙌 Si
+        # necesitas algo más, aquí estoy.». Medido en laboratorio el 2026-11-30.
+        and not _es_saludo_suelto(_cierre_texto)
         and "listo" not in _cierre_texto.lower()
         and not runtime._conv.confirmacion_pendiente
         and not runtime._conv.delivery_pending
@@ -2007,43 +2037,6 @@ async def _tool_loop(
             MENSAJE_CARRITO_VACIO_AL_CONFIRMAR,
         )
         return None
-
-    # ── SALUDO SUELTO ──────────────────────────────────────────────────────────────
-    # "hola" horas después de un resumen. El cliente no preguntó un precio ni quiere
-    # elegir entre opciones: saluda. Sin este guard el turno va al modelo, que viendo el
-    # resumen viejo en el historial afirma un precio, G6 lo veta por falta de respaldo y
-    # el cliente recibe:
-    #     «Para no darte un precio equivocado, dime cuál de las opciones que te mostré
-    #       quieres (la 1, la 2…) y te lo confirmo.»
-    # Medido en el provider 04 (2026-11-30): resumen a las 7:39, «hola» a las 15:02.
-    if farmacia:
-        _txt_saludo = _texto_cliente_sin_marcadores(user_text) or user_text or ""
-        if _es_saludo_suelto(_txt_saludo):
-            if runtime._conv.delivery_pending == "method":
-                # Lo que quedó en el aire es el menú de entrega: se le vuelve a mostrar.
-                logger.info("saludo suelto: el menú de entrega seguía pendiente — lo repito")
-                await _preguntar_metodo_entrega(ctx, runtime)
-                return None
-            _items_saludo = await ctx.store.cart_items(
-                runtime._conv.id, session_hours=ctx.settings.cart_session_hours
-            )
-            logger.info(
-                "saludo suelto: respondo al saludo (%d producto(s) en el carrito, "
-                "confirmación pendiente=%s)", len(_items_saludo or []),
-                bool(runtime._conv.confirmacion_pendiente),
-            )
-            if _items_saludo:
-                _entrega = _resumen_corto_de_entrega(runtime._conv)
-                await _send(
-                    ctx, runtime._conv.id, runtime._crm_conv_id,
-                    MENSAJE_SALUDO_CON_PEDIDO.format(
-                        n=len(_items_saludo),
-                        entrega=f" ({_entrega})" if _entrega else "",
-                    ),
-                )
-            else:
-                await _send(ctx, runtime._conv.id, runtime._crm_conv_id, MENSAJE_SALUDO)
-            return None
 
     resuelto, texto_entrega = await _resolver_paso_entrega(
         ctx, runtime, user_text, farmacia=farmacia
