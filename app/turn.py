@@ -4686,25 +4686,41 @@ _RE_RELLENO_SALUDO = re.compile(
 )
 
 
-def _es_saludo_suelto(texto: str) -> bool:
-    """¿El mensaje es SOLO un saludo/cortesía, sin ninguna consulta?
+# Vocabulario ESTRICTO de saludo. NO se usa `_es_solo_saludo` de tools.py porque ese
+# incluye cortesías que en el flujo significan otra cosa: «listo» abre el resumen del
+# carrito, «si» confirma el pedido, «ok» cierra. Tomarlas por saludo rompe el flujo
+# (medido justo después de desplegar la primera versión de este guard: «listo» y «1»
+# recibieron la respuesta de saludo).
+_PALABRAS_SALUDO = frozenset({
+    "hola", "holi", "holaa", "buenas", "buenos", "buen", "buena", "dia", "dias",
+    "tardes", "noches", "saludos", "saludo", "epa", "hey", "tal", "que", "como",
+    "estas", "esta", "amigo", "amiga", "doc", "doctor", "doctores", "gente",
+})
+_CORE_SALUDO = frozenset({"hola", "holi", "holaa", "buenas", "buenos", "buen", "saludos", "saludo", "epa", "hey"})
 
-    'hola' → True · 'hola, tienes atamel' → False · 'hola de nuevo' → True.
-    Se quita el relleno ('de nuevo', 'otra vez', 'disculpe') antes de comparar, porque
-    `_es_solo_saludo` exige que no sobre ninguna palabra.
+
+def _es_saludo_suelto(texto: str) -> bool:
+    """¿El mensaje es SOLO un saludo, sin consulta ni cifras detrás?
+
+    'hola' → True · 'hola de nuevo' → True · 'buen dia amigo' → True
+    'hola, tienes atamel' → False · 'listo' → False · '1' → False · 'si' → False
+
+    Se exige (a) ninguna cifra, (b) al menos una palabra de saludo de verdad y (c) que
+    TODAS las palabras restantes sean de saludo. Así «listo», «si», «ok» y «1» siguen su
+    camino normal en el flujo del carrito.
     """
     crudo = (texto or "").strip()
-    if not crudo:
+    if not crudo or re.search(r"\d", crudo):
         return False
-    if _es_solo_saludo(crudo):
-        return True
-    limpio = " ".join(_RE_RELLENO_SALUDO.sub(" ", crudo).split())
-    limpio = re.sub(r"[^\w\sáéíóúüñÁÉÍÓÚÜÑ]", " ", limpio).strip()
-    if not limpio:
+    limpio = _RE_RELLENO_SALUDO.sub(" ", crudo)
+    palabras = [
+        _normalizar_tildes(p) for p in re.findall(r"[a-záéíóúüñÁÉÍÓÚÜÑ]+", limpio.lower())
+    ]
+    if not palabras or len(palabras) > 6:
         return False
-    return _es_solo_saludo(limpio) or all(
-        _es_solo_saludo(p) for p in limpio.split() if len(p) >= 3
-    )
+    if not (set(palabras) & _CORE_SALUDO):
+        return False
+    return all(p in _PALABRAS_SALUDO for p in palabras)
 
 
 def _es_negativa_de_confirmacion(texto: str) -> bool:

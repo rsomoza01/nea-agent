@@ -44,6 +44,18 @@ def test_un_saludo_con_consulta_no_es_saludo_suelto():
         assert not _es_saludo_suelto(texto), texto
 
 
+def test_las_palabras_del_flujo_no_son_saludo():
+    """«listo» abre el resumen, «si» confirma, «1» elige: ninguna es un saludo.
+
+    Medido al desplegar la primera versión del guard (que se apoyaba en `_es_solo_saludo`
+    de tools.py, donde estas cortesías están): «listo» y «1» recibieron la respuesta de
+    saludo y el pedido se quedó sin resumen.
+    """
+    for texto in ("listo", "LISTO", "si", "sí", "ok", "dale", "claro", "gracias",
+                  "1", "2", "no", "no gracias", "opcion 1"):
+        assert not _es_saludo_suelto(texto), texto
+
+
 def test_el_saludo_no_nombra_opciones_ni_cifras():
     """No puede hablar de «las opciones que te mostré» ni afirmar un monto.
 
