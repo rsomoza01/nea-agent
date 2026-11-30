@@ -7946,6 +7946,14 @@ _VERBOS_MOTIVO = re.compile(
     # "HOLA TENDRA" y el cliente leía "⚠️ No disponibles: HOLA TENDRA" (provider 33,
     # 2026-11-28 12:21). "buenos días" ya se quitaba; "hola" no.
     r"saludo|saludos|hola|buen\s+d[ií]a|buenas|que\s+tal|qu[eé]\s+tal|"
+    # «BUENAS TARDES» / «BUENAS NOCHES» dejaban la mitad como medicamento: «buenas» se quitaba
+    # y «tardes» o «noches» quedaban pegados al fármaco. Medido en el replay del provider 33
+    # contra el 04 (2026-11-30): «Buenas tardes, brasartan ctdn 160-12,5» → el cliente leyó
+    # «⚠️ No disponibles en el catálogo: TARDES».
+    r"tardes|noches|"
+    # «Y en otra SEDE?» no es un medicamento: el cliente pregunta por otra sucursal.
+    # Mismo replay: respondió «⚠️ No tengo SEDE». \b mantiene intactos SEDAL y Sedergina.
+    r"sede|sedes|sucursal|sucursales|otra farmacia|"
     r"cost[oa]|cost[oó]|costaria|costaría|cuestan|que cuesta|"
     r"tendran|tendrán|tendra|tendrá|tendrian|tendrían|gracias|"
     r"queria|quería|necesitaria|necesitaría|ayuda|ayudame|ayúdame|"
