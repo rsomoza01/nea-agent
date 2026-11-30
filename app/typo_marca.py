@@ -103,16 +103,31 @@ def casi_coincidencia(termino: str, productos: list[dict]) -> dict | None:
     if len(t) < _MIN_MARCA:
         return None
 
+    # DOS PASADAS. Primero los títulos que coinciden LITERALMENTE (distancia 0): su marca
+    # ya es la que escribió el cliente. Después las marcas vecinas, ignorando las que
+    # aparecen DENTRO de un título literal — ese es el GENÉRICO del mismo producto
+    # («BRASARTAN (VALSARTAN) CTDN»), no otra marca que haya que desambiguar.
+    #
+    # Medido en el replay 33 → 04 (2026-11-30): «Brasartan» producía
+    # «¿Escribías *BRASARTAN*?» porque VALSARTAN está a una edición. Preguntar por el
+    # nombre que el cliente ya escribió bien es ruido, no desambiguación.
+    titulos_literales: list[str] = []
     existe_literal = False
+    for producto in productos or []:
+        titulo = _norm(str(producto.get("nombre") or producto.get("producto") or ""))
+        marca = titulo.split(" ")[0] if titulo else ""
+        if marca and marca == t:
+            existe_literal = True
+            titulos_literales.append(titulo)
+
     mejor: dict | None = None
     for producto in productos or []:
         marca = _marca_de(producto)
-        if len(marca) < _MIN_MARCA:
+        if len(marca) < _MIN_MARCA or marca == t:
+            continue
+        if any(re.search(rf"\b{re.escape(marca)}\b", titulo) for titulo in titulos_literales):
             continue
         distancia = _lev(t, marca)
-        if distancia == 0:
-            existe_literal = True
-            continue
         if _parece_typo(t, marca, distancia):
             if mejor is None or distancia < mejor["distancia"]:
                 mejor = {

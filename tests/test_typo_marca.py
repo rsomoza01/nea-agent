@@ -75,3 +75,26 @@ def test_no_mas_de_dos_presentaciones():
         for i in range(5)
     ]
     assert len(alternativas_de_marca("budecor", prods)) == 2
+
+
+def test_el_generico_del_mismo_producto_no_desambigua():
+    """BRASARTAN (VALSARTAN): el genérico está en el MISMO título, no es otra marca.
+
+    Hallado en el replay 33 → 04 (2026-11-30): «Brasartan» producía
+    «¿Escribías *BRASARTAN*?» porque VALSARTAN está a una edición del nombre.
+    """
+    prods = [
+        {"nombre": "BRASARTAN (VALSARTAN) CTDN 160MG - 12,5 MG X 30", "producto": "BRASARTAN (VALSARTAN) CTDN 160MG - 12,5 MG X 30", "precio": 5.0},
+        {"nombre": "VALSARTAN 160MG X 30 TAB", "producto": "VALSARTAN 160MG X 30 TAB", "precio": 4.0},
+    ]
+    assert casi_coincidencia("brasartan", prods) is None
+
+
+def test_marca_vecina_real_sigue_confirmando():
+    # control: BUDECORTE NO está dentro del título de BUDECORT → sí desambigua
+    prods = [
+        {"nombre": "BUDECORT SOL P. INHAL 15ML", "producto": "BUDECORT SOL P. INHAL 15ML", "precio": 10.4},
+        {"nombre": "BUDECORTE 200MG", "producto": "BUDECORTE 200MG", "precio": 9.0},
+    ]
+    r = casi_coincidencia("budecort", prods)
+    assert r is not None and r["marca"] == "BUDECORTE"
