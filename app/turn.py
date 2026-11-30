@@ -1280,6 +1280,11 @@ async def run_turn(
         elif guards.es_echo(final_text, user_text):
             logger.warning("guarda G7 VETO: eco del mensaje del cliente — plantilla anti-eco")
             final_text = guards.TPL_NO_ECHO
+        # G14 — el agente prometió enviar una FOTO que no puede adjuntar. Deja al
+        # cliente esperando algo que nunca llega y se contradice al turno siguiente.
+        elif guards.promete_envio_de_imagen(final_text):
+            logger.warning("guarda G14 VETO: promesa de envío de imagen — plantilla sin imágenes")
+            final_text = guards.TPL_SIN_IMAGENES
         # G8 — placeholder sin ejecutar: el LLM escribió la plantilla de una
         # tool-call en lugar de ejecutarla (p. ej. '[inserta información del
         # producto desde buscar_medicamento]'). Caso QA 'Errores y modismos'.

@@ -693,3 +693,45 @@ def familia_accion_afirmada(texto: str) -> str | None:
     if G13_APARTADO_O_AGENDADO.search(texto):
         return "apartado"
     return None
+
+
+# ---------------------------------------------------------------------------
+# G14 — El agente PROMETE enviar una imagen
+# ---------------------------------------------------------------------------
+# El agente solo escribe: no puede adjuntar fotos. Prometerlas deja al cliente
+# esperando algo que nunca llega y, peor, se contradice al turno siguiente.
+# Caso medido (replay 33 → 04, 2026-11-30, hilo de carrito):
+#     cliente: "Me puede mandar una foto del que tiene asi"
+#     agente : "¡Con gusto! En un momento le enviaremos la foto del producto solicitado. 🙌"
+#     cliente: "Yo soy de la sambisente con 53"
+#     agente : "Por acá no puedo enviar imágenes, Roberto — el chat solo me deja escribir."
+# Este veto es INCONDICIONAL (no depende de estado): el canal nunca permite que el
+# agente adjunte. La salida honesta es el detalle escrito o un asesor que sí pueda.
+G14_PROMETE_IMAGEN = re.compile(
+    r"\b((te|le|les)\s+(env[íi]o|enviamos|mando|mandamos|paso|pasamos|comparto|"
+    r"compartimos|enviar[ée]|enviaremos|mandar[ée]|mandaremos)\s+"
+    r"(una\s+|la\s+)?(foto|imagen|captura|imagen\s+del|foto\s+del)|"
+    r"en\s+(un\s+)?momento\s+(te|le|les)\s+(enviamos|mando|mandamos|pasamos|"
+    r"compartimos|enviar[ée]|mandar[ée])\s+(la\s+|una\s+)?(foto|imagen)|"
+    r"(te|le|les)\s+(enviamos|mandamos|compartimos)\s+(la\s+|una\s+)?(foto|imagen)|"
+    r"aqu[íi]\s+te\s+(va|dejo)\s+(la|una)\s+(foto|imagen))",
+    re.I,
+)
+
+TPL_SIN_IMAGENES = (
+    "Por este chat yo solo puedo escribir, no enviar fotos 🙂 Puedo darte el detalle "
+    "exacto por aquí (nombre, presentación y precio) o pasarte con un asesor que sí pueda "
+    "enviártela. ¿Qué prefieres?"
+)
+
+
+def promete_envio_de_imagen(texto: str) -> bool:
+    """G14: ¿el agente prometió mandar una foto/imagen que no puede enviar?
+
+    Con guarda de negación: «no puedo enviar imágenes» NO dispara.
+    """
+    if not texto:
+        return False
+    if G13_NEGACION.search(texto):
+        return False
+    return bool(G14_PROMETE_IMAGEN.search(texto))
