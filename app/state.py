@@ -111,6 +111,9 @@ class Conversation:
     # asistente?"). Si el cliente responde "Sí", se deriva de verdad en vez de caer en el
     # guard de carrito vacío.
     handoff_ofrecido_at: datetime | None = None
+    # Último texto que el agente envió (normalizado). Sirve para no repetir la MISMA
+    # respuesta dos turnos seguidos: el cliente lo lee como que no lo escuchan.
+    last_reply_text: str = ""
 
 
 @dataclass

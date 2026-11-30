@@ -1259,13 +1259,20 @@ async def run_turn(
             and guards.afirma_dato_catalogo(final_text)
         ):
             logger.warning("guarda G6 VETO: datos de producto sin respaldo de catálogo — plantilla verificación")
+            # Si el cliente acaba de escribir una DIRECCIÓN (no un número de opción), el
+            # flujo de entrega debe AVANZAR: repetirle «dime cuál de las opciones» es no
+            # escucharlo. Medido en el replay 33 → 04 (2026-11-30).
+            if _parece_direccion(user_text) and not _es_opcion_numerada(user_text):
+                logger.info("G6 con dirección del cliente: se confirma la entrega, no la opción")
+                final_text = guards.TPL_DIRECCION_ANOTADA
             # Con una lista ya mostrada, la pregunta correcta es POR LA OPCIÓN, no
             # "¿cuál es el medicamento que buscas?".
-            final_text = (
-                guards.TPL_VERIFICACION_CATALOGO_CON_LISTA
-                if runtime.last_options
-                else guards.TPL_VERIFICACION_CATALOGO
-            )
+            else:
+                final_text = (
+                    guards.TPL_VERIFICACION_CATALOGO_CON_LISTA
+                    if runtime.last_options
+                    else guards.TPL_VERIFICACION_CATALOGO
+                )
         # G7 — eco: el agente devuelve casi literalmente el mensaje del cliente
         # en lugar de ejecutar la acción (buscar, agregar, confirmar) o pedir
         # el dato que falta. Caso QA 'Comprador decidido': el agente repitió
@@ -1364,6 +1371,24 @@ async def run_turn(
             runtime.last_products = []
 
     sent = False
+    # ── ANTI-REPETICIÓN ──────────────────────────────────────────────────────────
+    # El mismo texto dos turnos seguidos se lee como que el agente no escucha.
+    # Medido en el replay 33 → 04 (2026-11-30), hilo de carrito:
+    #     cliente: "Ok"  →  agente: "Para no darte un precio equivocado, dime cuál de las
+    #                                opciones que te mostré…"   (idéntico al turno anterior)
+    #     cliente: "🙄🙄"
+    # El guard G6 había vetado dos veces el texto del modelo y dejó la misma plantilla.
+    # Aquí se sustituye por una variante que AVANZA, no por otra negativa.
+    if (
+        farmacia
+        and final_text
+        and _misma_respuesta(final_text, getattr(runtime._conv, "last_reply_text", ""))
+    ):
+        logger.warning(
+            "anti-repetición: la respuesta es idéntica a la del turno anterior — variante"
+        )
+        final_text = _variante_sin_repetir(runtime)
+
     if final_text and final_text.strip():
         # Sanitiza el markup interno de handoff (si el modelo lo escribió como
         # texto en vez de llamar la tool): jamás debe llegar al cliente.
@@ -3540,6 +3565,15 @@ async def _send(ctx: AppContext, conv_id: int, crm_conv_id: str, text: str) -> b
     opciones de la lista por la mitad; cada parte ≤ WA_MAX_CHARS.
     """
     partes = _partir_mensaje_largo(a_formato_whatsapp(text), WA_MAX_CHARS)
+    # Sella el texto para el guard ANTI-REPETICIÓN del próximo turno. Solo respuestas
+    # sustantivas: los avisos cortos («⚠️ No tengo X.») se repiten a propósito.
+    if len(text.strip()) > 40:
+        try:
+            await ctx.store.update_conversation(
+                conv_id, last_reply_text=_normalizar_para_comparar(text)
+            )
+        except Exception:
+            logger.debug("no pude sellar last_reply_text", exc_info=True)
     # Modo laboratorio (endpoint /api/chat): captura las respuestas en el
     # outbox en vez de enviarlas por WhatsApp. No reenvía, no encola
     # pending_send, no toca la ventana ni la API.
@@ -4817,6 +4851,16 @@ def _es_resumen_de_pedido(texto: str) -> bool:
         return False
     t = texto
     return ("Productos:" in t or "Cantidad:" in t) and ("Total:" in t or "Subtotal:" in t)
+
+
+def _es_opcion_numerada(texto: str) -> bool:
+    """¿El cliente respondió solo con el número de la opción («2», «la 3», «opción 1»)?
+
+    Se usa para no confundir esa elección con una dirección: `_parece_direccion` acepta
+    dígitos sueltos como señal de número de casa.
+    """
+    t = (texto or "").strip().lower()
+    return bool(re.fullmatch(r"(?:la\s+|opci[oó]n\s+|n[uú]mero\s+)?\d{1,2}", t))
 
 
 def _parece_direccion(texto: str) -> bool:
@@ -8576,6 +8620,42 @@ def respuesta_casi_marca(
     else:
         lineas.append("Dime cuál te sirve (o si buscas otra presentación).")
     return "\n".join(lineas)
+
+
+def _normalizar_para_comparar(texto: str) -> str:
+    """Texto plano comparable: sin formato de WhatsApp, sin tildes, espacios simples."""
+    t = _normalizar_tildes(a_formato_whatsapp(texto or "").lower())
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _misma_respuesta(nuevo: str, previo: str) -> bool:
+    """¿El agente está a punto de enviar lo MISMO que ya envió en el turno anterior?
+
+    Igualdad exacta o casi (≥0.92 de similitud): el modelo suele cambiar una coma o un
+    emoji y creer que dijo algo distinto.
+    """
+    a, b = _normalizar_para_comparar(nuevo), _normalizar_para_comparar(previo)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.92
+
+
+def _variante_sin_repetir(runtime: Any) -> str:
+    """Respuesta que AVANZA cuando la anterior se repetiría palabra por palabra.
+
+    No es otra negativa ni la misma pregunta con otras comas: da al cliente una salida
+    distinta y concreta según el punto del flujo en que esté.
+    """
+    if getattr(runtime, "last_options", None):
+        return (
+            "Sigo con tu consulta 👌 Respóndeme el *número de la opción* (1, 2…) y te lo "
+            "agrego al pedido. Si prefieres, escribe el nombre del medicamento y lo busco de nuevo."
+        )
+    if getattr(runtime, "cart_summary_text", ""):
+        return "¿Confirmas el pedido con un *SI*, o quieres cambiar algo?"
+    return "Para ayudarte mejor: ¿me dices el nombre del medicamento o qué necesitas exactamente?"
 
 
 def _lista_con_aviso(

@@ -278,6 +278,16 @@ TPL_VERIFICACION_CATALOGO_CON_LISTA = (
     "quieres (la 1, la 2…) y te lo confirmo."
 )
 
+# Cuando el cliente escribió una DIRECCIÓN en vez de elegir una opción, preguntarle por la
+# opción otra vez es no escucharlo. Medido en el replay 33 → 04 (2026-11-30):
+#     cliente: "Que estoy ubicada en la sambisente con 53"
+#     agente : "Para no darte un precio equivocado, dime cuál de las opciones…"
+#     cliente: "Ok" → la MISMA frase → "🙄🙄"
+TPL_DIRECCION_ANOTADA = (
+    "Anoté la entrega en esa dirección 👌 ¿Confirmas el pedido con un *SI*, "
+    "o quieres agregar algo más?"
+)
+
 
 def afirma_dato_catalogo(texto: str) -> bool:
     """G6: el texto del AGENTE afirma precio con dígitos, cantidad de stock o principio activo directo."""
