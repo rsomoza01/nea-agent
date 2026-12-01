@@ -8195,7 +8195,20 @@ _VERBOS_MOTIVO = re.compile(
     r"utilizan|utiliza|utilizar|utilizo|se usa|se usan|usar|usando|usado|usa|usan|"
     r"sirve|sirven|servir|nebulizar|nebuliza|nebulizacion|nebulización|"
     r"nebulizador|inhalar|inhalacion|inhalación|aplicar|aplica|aplicado|"
-    r"tomar|toma|tomando|consumir|consumo)\b",
+    r"tomar|toma|tomando|consumir|consumo|"
+    # CONVERSACIÓN PURA, sin ningún fármaco detrás. Caso real (provider 36,
+    # 2026-11-30 10:53): «Hola buen día, amiga por casualidad tendrás estos
+    # medicamentos por fa» → el término quedó «casualidad tendras» y el cliente leyó
+    #     «⚠️ No tengo CASUALIDAD TENDRAS. No te ofrezco otro medicamento parecido…»
+    # El mensaje no nombra NINGÚN medicamento: se refiere a los que ya le mostramos.
+    # Faltaban justo las formas que usó: «tendrás» (estaban tendrá/tendran/tendrán),
+    # «casualidad», «amiga» y «por fa» (con espacio; solo estaba «porfa»).
+    r"casualidad|por\s+si\s+acaso|de\s+pronto|quizas|quizás|tal\s+vez|"
+    r"tendras|tendrás|tendriamos|tendríamos|conseguiras|conseguirás|"
+    r"amig[oa]s?|senor|señor|senora|señora|"
+    r"por\s+fa|por\s+fis|"
+    r"estos|estas|aquellos|aquellas|esos|esas|"
+    r"por\s+favor\s+si|si\s+por\s+favor)\b",
     re.IGNORECASE,
 )
 # Separadores de ENUMERACIÓN de medicamentos.
