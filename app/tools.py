@@ -563,6 +563,10 @@ def _termino_es_medicamento_plausible(term: str) -> bool:
         or w in _ENFERMEDADES
         or w in _ATRIBUTOS_NO_PRODUCTO
         or w in _PALABRAS_FUNCIONALES
+        # Una FORMA farmacéutica sola tampoco: 'cápsulas', 'tabletas', 'ampollas' dicen
+        # cómo viene el producto, no cuál es. Sin esto, la cabecera «…costo de las
+        # siguientes cápsulas porfa» se cotizaba como «No disponible: CAPSULAS».
+        or w in _PRESENTACION
         for w in palabras
     ):
         return False

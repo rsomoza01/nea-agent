@@ -2794,7 +2794,8 @@ async def _tool_loop(
                         "backstop receta: %d medicamentos detectados — consultando todos",
                         len(medicamentos),
                     )
-                    grupos: list[tuple[str, list[dict[str, Any]]]] = []
+                    # (titulo, productos, nombre que pidió el cliente)
+                    grupos: list[tuple[str, list[dict[str, Any]], str]] = []
                     _t0_backstop = time.monotonic()
                     sin_consultar: list[str] = []
                     no_disponibles: list[str] = []
@@ -3007,7 +3008,10 @@ async def _tool_loop(
                             if aviso_dosis and dosis_pedida:
                                 titulo = _titulo_sin_dosis(titulo, dosis_pedida)
                         if prods:
-                            grupos.append((titulo, prods))
+                            # el 3.er elemento es el nombre que escribió el cliente:
+                            # `_formatear_receta` lo usa para decir «de GESLUTIN los
+                            # productos son los mismos» en vez de repetir la lista
+                            grupos.append((titulo, prods, med))
                             # Los dos avisos van juntos si los dos aplican: la
                             # concentración pedida no está Y el envase tampoco.
                             _avisos_titulo = " ".join(
@@ -3070,17 +3074,25 @@ async def _tool_loop(
                         # uno ordenado por precio) para resolver "opción Z" en
                         # el siguiente turno.
                         opciones_global: list[dict[str, Any]] = []
-                        for _t, prods in grupos:
-                            opciones_global.extend(
-                                sorted(
-                                    prods,
-                                    key=lambda p: (
-                                        p.get("precio")
-                                        if isinstance(p.get("precio"), (int, float))
-                                        else 0
-                                    ),
-                                )
-                            )
+                        # MISMA deduplicación que el texto: si la lista visible tiene
+                        # 5 productos, «quiero la opción 6» no puede resolver a uno que
+                        # el cliente nunca vio (antes se guardaban las 14 posiciones de
+                        # los cuatro grupos repetidos).
+                        _vistos_opciones: set[str] = set()
+                        for _grupo in grupos:
+                            for _p in sorted(
+                                _grupo[1],
+                                key=lambda p: (
+                                    float(p["precio"])
+                                    if isinstance(p.get("precio"), (int, float))
+                                    else 0.0
+                                ),
+                            ):
+                                _k = _clave_producto(_p)
+                                if _k in _vistos_opciones:
+                                    continue
+                                _vistos_opciones.add(_k)
+                                opciones_global.append(_p)
                         if opciones_global:
                             runtime.last_options = opciones_global
                             runtime.last_product = opciones_global[0]
@@ -8203,6 +8215,14 @@ _VERBOS_MOTIVO = re.compile(
     # El mensaje no nombra NINGÚN medicamento: se refiere a los que ya le mostramos.
     # Faltaban justo las formas que usó: «tendrás» (estaban tendrá/tendran/tendrán),
     # «casualidad», «amiga» y «por fa» (con espacio; solo estaba «porfa»).
+    # «¿podrían indicarme el costo de…?» — el verbo de consulta no es un medicamento.
+    # Caso real (lista de Progest / Geslutin / Utrogestan / Progendo): la cabecera
+    # «Hola buen día, podrían indicarme costo de las siguientes cápsulas porfa» entró
+    # como medicamento y el cliente leyó «⚠️ No disponibles en el catálogo: INDICARME».
+    r"indicarme|indicame|indícame|indicar|indicaran|indicarnos|indicarnos|"
+    r"cotizarme|cotizame|cotizar|cotizacion|cotización|cotizarian|"
+    r"informarme|informame|informar|informacion|información|"
+    r"decirme|decime|averiguar|averiguame|consultar|consultarme|"
     r"casualidad|por\s+si\s+acaso|de\s+pronto|quizas|quizás|tal\s+vez|"
     r"tendras|tendrás|tendriamos|tendríamos|conseguiras|conseguirás|"
     r"amig[oa]s?|senor|señor|senora|señora|"
@@ -10106,8 +10126,18 @@ def _parsear_medicamentos_receta(texto: str) -> list[str]:
     return out
 
 
+def _clave_producto(p: dict[str, Any]) -> str:
+    """Identidad de un producto para no listarlo dos veces (id, o su nombre)."""
+    pid = p.get("id") or p.get("productId") or p.get("sku")
+    if pid:
+        return str(pid)
+    return str(p.get("producto") or p.get("title") or "").strip().upper()
+
+
 def _formatear_receta(
-    grupos: list[tuple[str, list[dict[str, Any]]]],
+    # admite (titulo, productos) y (titulo, productos, nombre_pedido)
+    grupos: list[tuple[str, list[dict[str, Any]]]]
+    | list[tuple[str, list[dict[str, Any]], str]],
     no_disponibles: list[str] | None = None,
     avisos: dict[str, str] | None = None,
     sin_consultar: list[str] | None = None,
@@ -10144,11 +10174,37 @@ def _formatear_receta(
         lineas.append(f"⚠️ No me alcanzó a consultar: {nombres}. ¿Me los repites?")
         lineas.append("")
     n = 0
-    for titulo, products in grupos:
+    # UN PRODUCTO SALE UNA SOLA VEZ, AUNQUE VARIOS NOMBRES PIDAN LO MISMO.
+    #
+    # Caso real (provider 04, 2026-12-01 10:20): el cliente pidió
+    #     Progest / Geslutin / Utrogestan / Progendo
+    # Los cuatro son progesterona (Progest además medroxiprogesterona), así que el
+    # catálogo devolvió LOS MISMOS tres productos para cada nombre y el cliente recibió
+    # la misma lista CUATRO veces, con la numeración corrida hasta 💊 14. Un humano
+    # escribe esa lista una vez y dice «de estos cuatro es lo mismo».
+    #
+    # Se deduplica por id (o por nombre cuando el motor no trae id) y los nombres que no
+    # aportan nada nuevo se resumen en una línea al final.
+    ya_listados: set[str] = set()
+    repetidos: list[str] = []
+    for grupo in grupos:
+        # Los grupos llevan (titulo, productos) y, cuando se sabe, el NOMBRE QUE PIDIÓ
+        # el cliente. El título puede haber pasado a la marca real (`_titulo_por_marcas`),
+        # así que para decir «de GESLUTIN no hay nada distinto» hace falta el nombre pedido.
+        titulo, products = grupo[0], grupo[1]
+        pedido = str(grupo[2]).strip() if len(grupo) > 2 and grupo[2] else ""
         if not products:
             continue
+        nuevos = [p for p in products if _clave_producto(p) not in ya_listados]
+        if not nuevos:
+            # Todos sus productos ya salieron arriba: no se repite el bloque.
+            etiqueta = (pedido or titulo).strip().upper()
+            if etiqueta not in repetidos:
+                repetidos.append(etiqueta)
+            continue
+        ya_listados.update(_clave_producto(p) for p in nuevos)
         ordenados = sorted(
-            products,
+            nuevos,
             key=lambda p: (
                 p.get("precio") if isinstance(p.get("precio"), (int, float)) else 0
             ),
@@ -10169,6 +10225,15 @@ def _formatear_receta(
             bs_s = f"Bs {_fmt_ve(bs)}" if isinstance(bs, (int, float)) else "Bs —"
             lineas.append(f"💊 {n}. {nombre}")
             lineas.append(f"   {usd_s}  |  {bs_s}")
+        lineas.append("")
+    # Los nombres que resolvieron a lo ya listado. Se dice lo que pasó, sin afirmar que
+    # sean el mismo fármaco (puede ser la misma familia): lo que se repite es la lista.
+    if repetidos:
+        nombres = ", ".join(repetidos)
+        lineas.append(
+            f"ℹ️ De {nombres} los productos son los mismos que ya te mostré, "
+            "así que no te repito la lista."
+        )
         lineas.append("")
     # Cierre con el flujo del carrito: cómo pedir cantidades, pedir otro
     # medicamento y ver el resumen.
