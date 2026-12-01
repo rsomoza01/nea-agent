@@ -14,6 +14,7 @@ Regla: se convierte en punto SOLO la coma entre dígitos y sin espacios. «500, 
 concentraciones) y «2, 3 cajas» siguen siendo listas.
 """
 
+from app.tools import _quitar_saludos
 from app.turn import (
     _aviso_dosis_agotada,
     _coma_decimal,
@@ -57,6 +58,23 @@ def test_sigue_avisando_cuando_la_concentracion_no_existe():
     aviso = _aviso_dosis_agotada(BISOPROLOL, "2")
     assert aviso.startswith("⚠️ No tengo de 2 mg")
     assert "2.5 mg" in aviso
+
+
+def test_quitar_saludos_no_rompe_los_decimales():
+    """`_quitar_saludos` re-unía los tokens y 'bisoprolol 2.5 mg' salía '2 5 mg'.
+
+    Medido en producción (2026-12-01 16:28): el log decía
+        término 'bisoprolol 2,5 mg' → limpio 'bisoprolol 2 5 mg' (quité saludos)
+    y el buscador devolvía solo la familia de 5 mg.
+    """
+    assert _quitar_saludos("bisoprolol 2.5 mg") == "bisoprolol 2.5 mg"
+    assert _quitar_saludos("bisoprolol 1.25 mg") == "bisoprolol 1.25 mg"
+    assert _quitar_saludos("atorvastatina 12.5 mg") == "atorvastatina 12.5 mg"
+    # y sigue quitando el saludo del inicio
+    assert _quitar_saludos("epa panadol") == "panadol"
+    assert _quitar_saludos("buenos dias, quiero daflon") == "daflon"
+    assert _quitar_saludos("hola losartan 50 mg") == "losartan 50 mg"
+    assert _quitar_saludos("hola") == ""
 
 
 def test_las_listas_de_verdad_siguen_partiendo():

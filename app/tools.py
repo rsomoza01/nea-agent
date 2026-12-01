@@ -955,13 +955,14 @@ def _quitar_saludos(term: str) -> str:
         w.replace("á", "a").replace("é", "e").replace("í", "i")
          .replace("ó", "o").replace("ú", "u")
     )
-    # Saltar ruido inicial y reconstruir el resto con los tokens ORIGINALES.
-    out: list[str] = []
-    for w in tokens:
-        if not out and sin_tilde(w) in ruido:
-            continue
-        out.append(w)
-    return " ".join(out).strip()
+    # Se devuelve el RESTO DEL TEXTO ORIGINAL, no los tokens re-unidos: al re-unir se
+    # perdía la puntuación y 'bisoprolol 2.5 mg' salía como 'bisoprolol 2 5 mg' —o sea, el
+    # buscador perdía la concentración y la dosis quedaba en '2'. Medido: provider 36,
+    # 2026-12-01, «bisoprolor 2,5 mg» → «No tengo de 2 mg».
+    for m in re.finditer(r"[\wáéíóúñü]+", t, re.UNICODE):
+        if sin_tilde(m.group(0)) not in ruido:
+            return t[m.start():].strip()
+    return ""
 from app.profile import BusinessProfile
 from app.state import AppContext, Conversation, OfferedSlot
 
@@ -3265,6 +3266,10 @@ class ToolRuntime:
         # Quitar saludos/cortesía que el LLM dejó pegados al medicamento
         # ('epa panadol' → 'panadol'). Sin esto, 'epa' matchea con 'EPAX'
         # en el catálogo y devuelve el producto equivocado.
+        # La coma decimal se convierte ANTES de quitar saludos: '2,5 mg' es 2.5, no una
+        # lista de dos cosas (ver `_coma_decimal` en app/turn.py).
+        from app.turn import _coma_decimal  # import local: tools no puede depender de turn
+        nombre = _coma_decimal(nombre)
         nombre_limpio = _quitar_saludos(nombre)
         if nombre_limpio and nombre_limpio != nombre.lower():
             logger.info(
