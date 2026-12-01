@@ -8277,9 +8277,30 @@ def _tiene_medicamento_con_precio(texto: str) -> bool:
     return bool(_RE_ITEM_NUMERADO.search(t)) and bool(_RE_ITEM_CON_PRECIO.search(t))
 
 
+# ── LA COMA DECIMAL ──────────────────────────────────────────────────────────────
+# «bisoprolor 2,5 mg» son DOS COMA CINCO mg, no «2» y «5».
+#
+# Caso real (provider 36, 2026-12-01 12:17): el cliente escribió
+#     "bisoprolor 2,5 mg"
+# y el agente contestó
+#     "⚠️ No tengo de 2 mg. Lo tengo en: 1.25 mg, 2.5 mg, 5 mg, 6.25 mg, 10 mg."
+# La coma se leyó como SEPARADOR DE LISTA al trocear (`re.split(r"[,;]+")`) y la dosis
+# quedó en «2». El aviso de concentración agotada compara contra las que hay, no
+# encontró «2» y avisó — negando justo la que el cliente había pedido.
+#
+# SOLO se convierte la coma ENTRE DÍGITOS Y SIN ESPACIOS: «500, 850» (dos
+# concentraciones) y «2, 3 cajas» siguen siendo listas.
+_RE_COMA_DECIMAL = re.compile(r"(?<=\d),(?=\d)")
+
+
+def _coma_decimal(texto: str) -> str:
+    """Coma decimal venezolana → punto. Solo entre dígitos y sin espacios."""
+    return _RE_COMA_DECIMAL.sub(".", texto or "")
+
+
 def _sin_motivo(texto: str) -> str:
     """Quita el vocabulario del MOTIVO (precio, cuánto cuesta, tienes...)."""
-    return _VERBOS_MOTIVO.sub(" ", texto or "")
+    return _VERBOS_MOTIVO.sub(" ", _coma_decimal(texto))
 
 
 def _sin_vocativo(texto: str) -> str:
@@ -8352,7 +8373,8 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
     """
     if not texto:
         return []
-    trozos = [p.strip() for p in _RE_SEP_LISTA.split(texto) if p.strip()]
+    # La coma decimal no separa medicamentos: 'bisoprolol 2,5 mg' es uno solo.
+    trozos = [p.strip() for p in _RE_SEP_LISTA.split(_coma_decimal(texto)) if p.strip()]
     if len(trozos) < 2:
         return []
     out: list[str] = []
@@ -9813,6 +9835,8 @@ def _lineas_lista_medicamentos(texto: str) -> list[str]:
     if not t:
         return []
     resultado: list[str] = []
+    # La coma decimal NO es un separador: 'bisoprolol 2,5 mg' es UN medicamento.
+    t = _coma_decimal(t)
     for linea in (l.strip() for l in t.splitlines() if l.strip()):
         for trozo in re.split(r"[,;]+", linea):
             trozo = trozo.strip()
@@ -10019,7 +10043,7 @@ def _pautas_en_ocr(texto: str) -> int:
 
 def _separar_receta_en_lineas(texto: str) -> str:
     """Receta devuelta por el OCR como un solo párrafo → un renglón por medicamento."""
-    t = texto or ""
+    t = _coma_decimal(texto or "")
     if "\n" in t.strip():
         return t
     return _RE_FIN_POSOLOGIA.sub(lambda m: m.group(0) + "\n", t)
