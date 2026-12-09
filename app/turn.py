@@ -382,6 +382,19 @@ async def run_turn(
         logger.info("turno %s: ventana de 24 h cerrada — silencio", identity)
         return
 
+    # --- PEDIDO DE LA TIENDA ONLINE: no se responde -------------------------
+    # Va ANTES del "escribiendo…" y de cualquier otra cosa: si no se va a contestar, no se
+    # anuncia que se está escribiendo.
+    _texto_crudo = "\n".join((m.text or "") for m in inbound)
+    if _es_pedido_de_la_tienda(_texto_crudo):
+        logger.info(
+            "turno %s: pedido de la TIENDA ONLINE (ya cerrado) — no respondo, "
+            "dejo la conversación a un humano",
+            identity,
+        )
+        await _safe_handoff(ctx, str(crm_conv_id), "cliente")
+        return
+
     await ctx.store.update_conversation(
         conv.id,
         crm_conversation_id=str(crm_conv_id),
@@ -4823,6 +4836,33 @@ MENSAJE_SALUDO = (
     "¡Hola! 👋 ¿Qué medicamento necesitas?\n\n"
     "Escríbeme el nombre y te digo precio y disponibilidad."
 )
+
+
+# ── PEDIDO DE LA TIENDA ONLINE ────────────────────────────────────────────────────
+# El ecommerce manda este bloque cuando el cliente YA cerró un pedido:
+#
+#     Hola, ¡quiero realizar un pedido!
+#     *RESUMEN DE COMPRA:*
+#     * 1x OMEGA 3 1000MG X 60 CAP NATURIST - $15.00
+#     *Total:* $23.00 (21,559.14 Bs)
+#     *DATOS DE FACTURACIÓN:* Nombre / Cédula / Teléfono
+#     *MÉTODO DE ENTREGA:* Retirar en Farmacia
+#
+# No es una consulta: el pedido existe y lo único que falta es que un humano lo despache.
+# Contestar —peor, con un guard de «esas opciones no coinciden con la última lista»— le
+# habla encima a un pedido ya cerrado y confunde al cliente.
+#
+# La firma es el BLOQUE, no la frase: «quiero realizar un pedido» lo escribe cualquiera, así
+# que se exige el resumen de compra junto con la facturación o el método de entrega.
+def _es_pedido_de_la_tienda(texto: str) -> bool:
+    t = _normalizar_tildes((texto or "").lower())
+    if not t:
+        return False
+    t = re.sub(r"[*_`]+", " ", t)
+    t = re.sub(r"\s+", " ", t)
+    if "resumen de compra" not in t:
+        return False
+    return "datos de facturacion" in t or "metodo de entrega" in t
 
 
 def _saludo_de_bienvenida(profile: Any, messages: list[dict[str, Any]] | None) -> str:
