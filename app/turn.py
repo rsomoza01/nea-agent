@@ -1993,7 +1993,10 @@ async def _tool_loop(
                 ),
             )
         else:
-            await _send(ctx, runtime._conv.id, runtime._crm_conv_id, MENSAJE_SALUDO)
+            await _send(
+                ctx, runtime._conv.id, runtime._crm_conv_id,
+                _saludo_de_bienvenida(runtime._profile, messages),
+            )
         return None
 
     # CIERRE PURO: "Gracias", "ok gracias", "muchas gracias". No hay nada que buscar, y
@@ -4820,6 +4823,23 @@ MENSAJE_SALUDO = (
     "¡Hola! 👋 ¿Qué medicamento necesitas?\n\n"
     "Escríbeme el nombre y te digo precio y disponibilidad."
 )
+
+
+def _saludo_de_bienvenida(profile: Any, messages: list[dict[str, Any]] | None) -> str:
+    """El saludo que recibe el cliente cuando abre el chat.
+
+    Si la farmacia escribió su SALUDO en el menú Agente del CRM, ese texto manda — y se manda
+    VERBATIM (con sus saltos de línea), la primera vez de la conversación. Antes solo viajaba
+    al prompt como «saludo sugerido» y el modelo escribía el suyo («¡Hola, buen día! Aquí
+    Robi…»), así que la farmacia configuraba un saludo que nadie leía.
+
+    A partir del segundo «hola» se usa el corto: repetir la dirección y el pedido de nombre
+    cada vez que el cliente saluda sería ruido.
+    """
+    if not _es_primer_turno(messages or []):
+        return MENSAJE_SALUDO
+    texto = (getattr(profile, "greeting", None) or "").strip()
+    return texto or MENSAJE_SALUDO
 
 MENSAJE_SALUDO_CON_PEDIDO = (
     "¡Hola de nuevo! 👋 Tu pedido quedó con {n} producto(s){entrega}.\n\n"
