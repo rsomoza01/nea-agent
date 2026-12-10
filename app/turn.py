@@ -6228,6 +6228,27 @@ def _quitar_repeticiones(texto: str, user_text: str, history: list[Any]) -> str:
 # El umbral se compara sobre el NÚCLEO del término (la primera palabra significativa) con la
 # misma medida que `tools._UMBRAL_NUCLEO_MISMO_FARMACO`: por encima de 0.75 se considera el
 # mismo fármaco escrito de otra forma ('atamle'→'atamel', 'omeprasol'→'omeprazol').
+def _vino_de_un_sinonimo(cliente: str, runtime: Any) -> bool:
+    """¿El término que escribió el cliente es uno que ESTE turno tradujo?
+
+    `busqueda_por_sinonimo` solo describe la ÚLTIMA búsqueda; con dos búsquedas en el turno
+    se apaga y el guard negaba el producto recién encontrado. El mapa de traducciones del
+    turno es lo que hay que consultar.
+    """
+    c = _normalizar_tildes((cliente or "").lower()).strip()
+    if not c:
+        return False
+    for origen in (getattr(runtime, "sinonimos_usados", None) or {}):
+        o = _normalizar_tildes(str(origen).lower()).strip()
+        if not o:
+            continue
+        if c == o or c in o or o in c:
+            return True
+        if difflib.SequenceMatcher(None, c, o).ratio() >= 0.75:
+            return True
+    return False
+
+
 def _farmaco_distinto(user_text: str, runtime: Any) -> str | None:
     """El término del cliente si lo que se cotizó es OTRO fármaco. None si todo cuadra."""
     if getattr(runtime, "busqueda_por_principio", False):
@@ -6244,6 +6265,10 @@ def _farmaco_distinto(user_text: str, runtime: Any) -> str | None:
         _texto_cliente_sin_marcadores(user_text) or user_text or ""
     )
     if not cliente or not _termino_es_medicamento_plausible(cliente):
+        return None
+    if _vino_de_un_sinonimo(cliente, runtime):
+        # «pastillas del después» → «levonorgestrel»: lo cotizado ES lo que pidió, con el
+        # nombre del catálogo. Negarlo sería corregir la propia traducción del agente.
         return None
     if not re.search(r"[a-záéíóúñ]", cliente):
         # Una lista de números es una SELECCIÓN de opciones, no un fármaco.

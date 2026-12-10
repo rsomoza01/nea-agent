@@ -112,3 +112,30 @@ def test_el_guard_de_otro_farmaco_respeta_el_sinonimo():
 
     # Sin la marca de sinónimo el guard sigue opinando (no se desactiva por accidente).
     assert _farmaco_distinto("Tapabocas", _Rt2()) == "tapabocas"
+
+
+def test_el_guard_de_otro_farmaco_sobrevive_a_una_segunda_busqueda():
+    """El flag `busqueda_por_sinonimo` se apaga con la búsqueda siguiente; el mapa no.
+
+    Provider 04, 2026-12-10: «pastillas del día después» se traducía a levonorgestrel, el
+    turno hacía una segunda búsqueda y `_farmaco_distinto` negaba el producto:
+    «No tengo PASTILLAS DEL DESPUES» con LEVONORGESTREL cotizado delante.
+    """
+    from types import SimpleNamespace
+
+    from app.turn import _vino_de_un_sinonimo
+
+    runtime = SimpleNamespace(
+        sinonimos_usados={
+            "pastilla del dia despues": "levonorgestrel",
+            "diad": "levonorgestrel",
+        }
+    )
+    assert _vino_de_un_sinonimo("pastillas del despues", runtime) is True
+    assert _vino_de_un_sinonimo("pastilla del día después", runtime) is True
+    assert _vino_de_un_sinonimo("Diad", runtime) is True
+    # lo que NO vino de una traducción sigue su curso normal
+    assert _vino_de_un_sinonimo("atamel", runtime) is False
+    assert _vino_de_un_sinonimo("", runtime) is False
+    # y sin traducciones en el turno, tampoco
+    assert _vino_de_un_sinonimo("pastillas del despues", SimpleNamespace()) is False

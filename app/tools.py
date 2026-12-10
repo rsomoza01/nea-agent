@@ -2581,6 +2581,14 @@ class ToolRuntime:
         # "mascarilla"). El guard de "otro fármaco" lo consulta: cambiar de palabra
         # aquí es legítimo, como marca → principio activo.
         self.busqueda_por_sinonimo: bool = False
+        # Términos traducidos en ESTE turno (original → canónico). El flag de arriba dice
+        # «la ÚLTIMA búsqueda fue por sinónimo» y se apaga con la siguiente; el mapa no, y es
+        # lo que necesita el guard de «otro fármaco» para no corregir lo que el propio agente
+        # acaba de traducir.
+        # Caso real (provider 04, 2026-12-10): «pastillas del día después» se traducía a
+        # levonorgestrel, el turno hacía una segunda búsqueda y el guard negaba el producto:
+        # «No tengo PASTILLAS DEL DESPUES» con LEVONORGESTREL cotizado.
+        self.sinonimos_usados: dict[str, str] = {}
         # Aviso de vocabulario para el cliente ("a lo que te refieres lo tengo como
         # MASCARILLA"). Vive TODO el turno: `aviso_forma` se limpia en cada búsqueda y
         # una segunda búsqueda del mismo turno lo borraba antes de que el turno lo
@@ -3554,6 +3562,7 @@ class ToolRuntime:
             self.aviso_forma = _aviso_sin
             self.aviso_sinonimo = _aviso_sin
             self.busqueda_por_sinonimo = True
+            self.sinonimos_usados[_normalizar_tildes(nombre.lower()).strip()] = _nombre_sin
         data = await self._ctx.crm.get_products(self._provider_id, q=nombre, limit=20)
         self.last_term = nombre
         # Formas de pago del tenant (markdown `paymenType` de providers/{id}).
