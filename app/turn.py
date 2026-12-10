@@ -8914,7 +8914,13 @@ def _variante_sin_repetir(runtime: Any) -> str:
     No es otra negativa ni la misma pregunta con otras comas: da al cliente una salida
     distinta y concreta según el punto del flujo en que esté.
     """
-    if getattr(runtime, "last_options", None):
+    # Preguntar por «el número de la opción» SOLO tiene sentido si al cliente se le mostró
+    # una lista numerada y esa lista es de ahora. Con `last_options` viejo —o cuando el
+    # turno anterior fue una negativa («No tengo PASTILLAS DEL DESPUES»)— no hay ninguna
+    # opción que elegir y la pregunta deja al cliente mirando un menú inexistente.
+    # Caso real (provider 04, 2026-12-09 16:52): el cliente escribió «Diad» y recibió
+    # «Respóndeme el número de la opción (1, 2…)» sin haber visto nunca una lista.
+    if getattr(runtime, "last_options", None) and getattr(runtime, "opciones_frescas", False):
         return (
             "Sigo con tu consulta 👌 Respóndeme el *número de la opción* (1, 2…) y te lo "
             "agrego al pedido. Si prefieres, escribe el nombre del medicamento y lo busco de nuevo."

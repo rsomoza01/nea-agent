@@ -51,6 +51,34 @@ def test_lo_que_no_es_sinonimo_no_se_toca():
         assert aviso == "", palabra
 
 
+def test_la_pildora_del_dia_despues_es_levonorgestrel():
+    """Provider 04, 2026-12-09 16:50: «Tienen pastillas del día después?» → «No tengo
+    PASTILLAS DEL DESPUES», con LEVONORGESTREL 1.5 X 1 OVERNOL en el catálogo. Y buscar
+    «dia despues» a secas devuelve antigripales (FIN-AL-GRIP DIA, TERAGRIP, NOXPIRIN)."""
+    for forma in (
+        "pastillas del día después",
+        "pastilla del dia despues",
+        "píldora del día después",
+        "pildoras del dia despues",
+        "pastillas de emergencia",
+        "anticonceptivo de emergencia",
+        "dia despues",
+        "dia d",
+        "Diad",
+    ):
+        termino, aviso = _con_sinonimo_conocido(forma)
+        assert termino == "levonorgestrel", forma
+        assert "LEVONORGESTREL" in aviso, forma
+
+
+def test_la_pildora_no_se_lleva_por_delante_otros_productos_con_dia():
+    """«DIA» a secas no es la píldora: es un montón de antigripales."""
+    for palabra in ("dia", "fin-al-grip dia", "pastillas para la gripe", "teragrip dia"):
+        termino, aviso = _con_sinonimo_conocido(palabra)
+        assert termino == palabra, palabra
+        assert aviso == "", palabra
+
+
 def test_no_se_confunde_un_sinonimo_dentro_de_otra_palabra():
     """'tapabocas' no debe dispararse dentro de un nombre más largo."""
     termino, aviso = _con_sinonimo_conocido("tapabocasplus")

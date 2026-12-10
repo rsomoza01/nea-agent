@@ -2244,6 +2244,25 @@ _SINONIMOS_PRODUCTO: dict[str, str] = {
     "mascarilla quirurgica": "mascarilla",
     "guantes": "guante",
     "jeringuillas": "jeringa",
+    # «pastillas del día después»: así se pide el anticonceptivo de emergencia.
+    #
+    # Caso real (provider 04, 2026-12-09 16:50): «Tienen pastillas del día después?» y el
+    # agente contestó «⚠️ No tengo PASTILLAS DEL DESPUES» — con LEVONORGESTREL 1.5 X 1
+    # OVERNOL en el catálogo. Peor: buscar «dia despues» a secas devuelve FIN-AL-GRIP DIA,
+    # TERAGRIP y NOXPIRIN (antigripales), que sería una respuesta peligrosa a esa pregunta.
+    #
+    # Las frases LARGAS van antes: `_con_sinonimo_conocido` se queda con la primera que casa.
+    "pastillas del dia despues": "levonorgestrel",
+    "pastilla del dia despues": "levonorgestrel",
+    "pildoras del dia despues": "levonorgestrel",
+    "pildora del dia despues": "levonorgestrel",
+    "pastillas de emergencia": "levonorgestrel",
+    "pastilla de emergencia": "levonorgestrel",
+    "anticonceptivo de emergencia": "levonorgestrel",
+    "anticonceptivos de emergencia": "levonorgestrel",
+    "dia despues": "levonorgestrel",
+    "dia d": "levonorgestrel",
+    "diad": "levonorgestrel",
 }
 
 

@@ -43,11 +43,29 @@ def test_sin_texto_previo_no_dispara():
 
 
 def test_variante_avanza_con_opciones():
-    runtime = SimpleNamespace(last_options=[{"nombre": "A"}, {"nombre": "B"}], cart_summary_text="")
+    """Con una lista FRESCA se puede pedir «el número de la opción».
+
+    La condición incluye `opciones_frescas` desde el caso de la píldora del día después
+    (provider 04, 2026-12-09): con `last_options` de un turno en el que NO se mostró lista
+    —o de hace horas— la pregunta mandaba al cliente a un menú que nunca vio.
+    """
+    runtime = SimpleNamespace(
+        last_options=[{"nombre": "A"}, {"nombre": "B"}],
+        opciones_frescas=True,
+        cart_summary_text="",
+    )
     v = turn._variante_sin_repetir(runtime)
     assert "número de la opción" in v.lower() or "numero de la opcion" in v.lower()
-    # no puede ser la misma plantilla que se repetía
     assert "para no darte un precio equivocado" not in v.lower()
+
+
+def test_variante_no_pide_opcion_si_la_lista_no_es_fresca():
+    runtime = SimpleNamespace(
+        last_options=[{"nombre": "A"}], opciones_frescas=False, cart_summary_text=""
+    )
+    v = turn._variante_sin_repetir(runtime).lower()
+    assert "opción" not in v and "opcion" not in v
+    assert "nombre del medicamento" in v
 
 
 def test_variante_avanza_con_carrito():
