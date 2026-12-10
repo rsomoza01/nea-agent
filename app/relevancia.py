@@ -548,6 +548,17 @@ def _typo_aceptable(a: str, b: str, dist: int, estricto: bool = False) -> bool:
     token), donde se exige evidencia de parentesco: prefijo común de 3+ letras
     o desplazamiento de un carácter.
     """
+    # UN PREFIJO NO ES UN TYPO. Si uno es el principio exacto del otro, la diferencia es un
+    # SUFIJO entero — otra palabra, no un error de tecleo:
+    #     'plata' → 'platano'  (distancia 2)   ← SALSERITOS PLATANO AJITO
+    # Caso real (provider 04, 2026-12-09 17:19): el cliente preguntó por «citrato de plata»
+    # (un suplemento) y el agente le ofreció SALSERITOS PLATANO AJITO 80GR — una respuesta de
+    # snack a una pregunta de suplemento. El prefijo se validaba aquí y en la rama de
+    # truncamiento del catálogo.
+    # El truncamiento REAL del catálogo ('atorvastatina' → 'ATORVASTATIN') se resuelve en la
+    # rama de prefijo, que ahora exige diferencia de UNA letra.
+    if b.startswith(a) or a.startswith(b):
+        return False
     if dist <= 1 or not estricto:
         return True
     return _prefijo_comun(a, b) >= _TYPO_PREFIJO_MIN or _es_desplazamiento(a, b)
@@ -649,7 +660,11 @@ def es_relevante(
             # prefijo, y con eso entraban TANTUM SOL. BUCAL y BEDEX SOL TOPICA BUCAL como
             # respuesta a "solunoval". Un token de 3 letras en un catálogo es una
             # abreviatura (SOL, AMP, TAB), no un nombre: no identifica nada.
+            # El catálogo TRUNCA: 'atorvastatina' → 'ATORVASTATIN' (una letra), no media
+            # palabra. Sin el límite, 'plata' validaba 'PLATANO' y el cliente que preguntaba
+            # por citrato de plata recibía un snack.
             if (len(t) >= _MIN_LEN_SENAL and (t.startswith(w) or w.startswith(t))
+                    and abs(len(t) - len(w)) <= 1
                     and not _difiere_por_sal(w, t)):
                 return True
         # Compuesto: el token vive dentro de una palabra más larga.
@@ -679,6 +694,7 @@ def _coincide_token(w: str, hay: str, hay_tokens: list[str], hay_set: set[str]) 
         return True
     for t in hay_tokens:
         if (len(t) >= _MIN_LEN_SENAL - 1 and (t.startswith(w) or w.startswith(t))
+                and abs(len(t) - len(w)) <= 1
                 and not _difiere_por_sal(w, t)):
             return True
     if len(w) >= 6 and w in hay:
