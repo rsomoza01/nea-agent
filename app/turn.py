@@ -8908,6 +8908,19 @@ def _misma_respuesta(nuevo: str, previo: str) -> bool:
     return difflib.SequenceMatcher(None, a, b).ratio() >= 0.92
 
 
+def _mostro_lista_numerada(texto: str) -> bool:
+    """¿Ese mensaje del agente traía una lista numerada que el cliente pueda elegir?
+
+    Es la prueba de que «el número de la opción» significa algo. Sin ella, el cliente que
+    acababa de leer una NEGATIVA («No tengo PASTILLAS DEL DESPUES») recibía «Respóndeme el
+    número de la opción (1, 2…)” sobre un menú que nunca vio.
+    """
+    t = texto or ""
+    if re.search(r"💊\s*1[.)]", t):
+        return True
+    return bool(re.search(r"(?m)^\s*1[.)]\s+\S", t))
+
+
 def _variante_sin_repetir(runtime: Any) -> str:
     """Respuesta que AVANZA cuando la anterior se repetiría palabra por palabra.
 
@@ -8920,7 +8933,12 @@ def _variante_sin_repetir(runtime: Any) -> str:
     # opción que elegir y la pregunta deja al cliente mirando un menú inexistente.
     # Caso real (provider 04, 2026-12-09 16:52): el cliente escribió «Diad» y recibió
     # «Respóndeme el número de la opción (1, 2…)» sin haber visto nunca una lista.
-    if getattr(runtime, "last_options", None) and getattr(runtime, "opciones_frescas", False):
+    _previo = getattr(getattr(runtime, "_conv", None), "last_reply_text", "") or ""
+    if (
+        getattr(runtime, "last_options", None)
+        and getattr(runtime, "opciones_frescas", False)
+        and _mostro_lista_numerada(_previo)
+    ):
         return (
             "Sigo con tu consulta 👌 Respóndeme el *número de la opción* (1, 2…) y te lo "
             "agrego al pedido. Si prefieres, escribe el nombre del medicamento y lo busco de nuevo."

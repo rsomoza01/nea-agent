@@ -49,10 +49,12 @@ def test_variante_avanza_con_opciones():
     (provider 04, 2026-12-09): con `last_options` de un turno en el que NO se mostró lista
     —o de hace horas— la pregunta mandaba al cliente a un menú que nunca vio.
     """
+    # además de fresca, la lista tiene que haberse MOSTRADO numerada en el turno anterior
     runtime = SimpleNamespace(
         last_options=[{"nombre": "A"}, {"nombre": "B"}],
         opciones_frescas=True,
         cart_summary_text="",
+        _conv=SimpleNamespace(last_reply_text="💊 1. A\n💊 2. B"),
     )
     v = turn._variante_sin_repetir(runtime)
     assert "número de la opción" in v.lower() or "numero de la opcion" in v.lower()

@@ -65,6 +65,10 @@ def test_la_pildora_del_dia_despues_es_levonorgestrel():
         "dia despues",
         "dia d",
         "Diad",
+        # el troceo se come «dia» (palabra funcional): esta es la forma que llega de verdad
+        "pastillas del despues",
+        "pastilla del despues",
+        "pildora del despues",
     ):
         termino, aviso = _con_sinonimo_conocido(forma)
         assert termino == "levonorgestrel", forma

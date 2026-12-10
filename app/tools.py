@@ -2252,6 +2252,12 @@ _SINONIMOS_PRODUCTO: dict[str, str] = {
     # TERAGRIP y NOXPIRIN (antigripales), que sería una respuesta peligrosa a esa pregunta.
     #
     # Las frases LARGAS van antes: `_con_sinonimo_conocido` se queda con la primera que casa.
+    # OJO: `_extraer_termino_medicamento` descarta «dia» (palabra funcional), así que el
+    # término que llega aquí suele ser «pastillas del despues». Esa forma tiene que estar.
+    "pastillas del despues": "levonorgestrel",
+    "pastilla del despues": "levonorgestrel",
+    "pildoras del despues": "levonorgestrel",
+    "pildora del despues": "levonorgestrel",
     "pastillas del dia despues": "levonorgestrel",
     "pastilla del dia despues": "levonorgestrel",
     "pildoras del dia despues": "levonorgestrel",
