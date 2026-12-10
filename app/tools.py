@@ -2297,6 +2297,23 @@ def _con_sinonimo_conocido(term: str) -> tuple[str, str]:
     return term, ""
 
 
+def _sinonimo_en_texto(texto: str) -> tuple[str, str] | None:
+    """(frase del cliente, canónico) si el texto usa un sinónimo conocido. None si no.
+
+    `_con_sinonimo_conocido` traduce un TÉRMINO de búsqueda; esto mira lo que ESCRIBIÓ el
+    cliente, para registrar el vocabulario antes de que el LLM o la capa de comprensión
+    hagan su propia traducción.
+    """
+    norm = _normalizar_tildes((texto or "").lower())
+    if not norm:
+        return None
+    # las frases largas primero ('pastillas del dia despues' antes que 'dia despues')
+    for sinonimo in sorted(_SINONIMOS_PRODUCTO, key=len, reverse=True):
+        if re.search(rf"(?<![a-z0-9]){re.escape(sinonimo)}(?![a-z0-9])", norm):
+            return sinonimo, _SINONIMOS_PRODUCTO[sinonimo]
+    return None
+
+
 def _nucleo_ausente(term: str, products: list[dict[str, Any]]) -> str | None:
     """El fármaco que el cliente NOMBRÓ no aparece en NINGÚN producto devuelto.
 

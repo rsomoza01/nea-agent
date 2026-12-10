@@ -139,3 +139,27 @@ def test_el_guard_de_otro_farmaco_sobrevive_a_una_segunda_busqueda():
     assert _vino_de_un_sinonimo("", runtime) is False
     # y sin traducciones en el turno, tampoco
     assert _vino_de_un_sinonimo("pastillas del despues", SimpleNamespace()) is False
+
+
+def test_el_vocabulario_se_reconoce_en_lo_que_escribe_el_cliente():
+    """No solo en el término que pasa el LLM: la traducción puede hacerla él.
+
+    Provider 04, 2026-12-10: la capa de comprensión traducía «pastillas del día después» a
+    `levonorgestrel 1.5 mg` antes de llamar a la tool, así que `buscar_medicamento` nunca veía
+    el nombre coloquial y el guard de «otro fármaco» negaba el producto. `_sinonimo_en_texto`
+    mira el mensaje del cliente.
+    """
+    from app.tools import _sinonimo_en_texto
+
+    assert _sinonimo_en_texto("Tienen pastillas del día después?") == (
+        "pastillas del dia despues",
+        "levonorgestrel",
+    )
+    assert _sinonimo_en_texto("y la píldora del día después?") == (
+        "pildora del dia despues",
+        "levonorgestrel",
+    )
+    assert _sinonimo_en_texto("Diad") == ("diad", "levonorgestrel")
+    # lo que no es sinónimo no se toca
+    assert _sinonimo_en_texto("tienes atamel forte") is None
+    assert _sinonimo_en_texto("") is None

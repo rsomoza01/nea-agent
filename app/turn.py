@@ -68,6 +68,7 @@ from app.tools import (
     _CATEGORIAS_TERAPEUTICAS,
     _VIAS_ADMINISTRACION,
     _sin_frase_de_indicacion,
+    _sinonimo_en_texto,
     _termino_es_medicamento_plausible,
     _clave_busqueda,
     _termino_sin_forma,
@@ -641,6 +642,22 @@ async def run_turn(
     # --- LLM con tools ----------------------------------------------------
     # provider_id y farmacia ya se calcularon arriba (para el bloque de farmacia).
     runtime = ToolRuntime(ctx, conv, str(crm_conv_id), profile=profile, provider_id=provider_id)
+    # VOCABULARIO DEL CLIENTE, ANTES DE CUALQUIER BÚSQUEDA.
+    #
+    # «Tienen pastillas del día después?» lo traduce a levonorgestrel la capa de comprensión
+    # (LLM), así que `buscar_medicamento` nunca ve el nombre coloquial y no registra el
+    # sinónimo; después el guard de «otro fármaco» comparaba 'pastillas del despues' con
+    # 'levonorgestrel' y negaba el producto que el propio agente acababa de encontrar.
+    # Registrarlo aquí (sobre lo que escribió el cliente) cierra ese hueco.
+    try:
+        _sin_hit = _sinonimo_en_texto(user_text or "")
+        if _sin_hit:
+            runtime.sinonimos_usados[_normalizar_tildes(_sin_hit[0]).strip()] = _sin_hit[1]
+            logger.info(
+                "vocabulario: el cliente dijo '%s' → catálogo '%s'", _sin_hit[0], _sin_hit[1]
+            )
+    except Exception:  # noqa: BLE001 — el vocabulario nunca puede tumbar el turno
+        pass
     # El mensaje del cliente, para que las tools puedan leer de ahí lo que el LLM quitó del
     # término de búsqueda (la FORMA: 'omeprazol en cápsulas' → término 'omeprazol').
     runtime.texto_cliente = user_text
