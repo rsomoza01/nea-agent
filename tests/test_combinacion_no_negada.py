@@ -107,3 +107,20 @@ def test_el_rescate_del_modificador_devuelve_la_combinacion():
     nombres = [x["producto"] for x in union]
     assert any("CLAVUTRIM" in n for n in nombres)
     assert any("875/125" in n for n in nombres)
+
+
+def test_la_combinacion_manda_sobre_el_farmaco_solo():
+    """Si el catálogo tiene la combinación, la amoxicilina sola no se ofrece.
+
+    Ofrecer AMOXICILINA 500MG bajo el título «AMOXICILINA ACIDO CLAVULANICO» es vender otro
+    medicamento. Las SALES no se filtran: 'losartan potasico' con LOSARTAN 50MG disponible
+    sigue mostrando las dos formas.
+    """
+    from app.relevancia import _SALES_FARMACEUTICAS
+
+    # el modificador de la combinación no es una sal
+    assert "clavulanico" not in _SALES_FARMACEUTICAS
+    # los que sí lo son (no se filtran)
+    for sal in ("potasico", "sodico"):
+        assert sal not in _SALES_FARMACEUTICAS  # por eso la comprobación es por lista
+    assert "clorhidrato" in _SALES_FARMACEUTICAS

@@ -3931,6 +3931,28 @@ class ToolRuntime:
                     products = _dedupe_por_presentacion(
                         _dedupe_por_nombre(list(products) + list(extra_mod))
                     )
+                    # LA COMBINACIÓN MANDA. Si el cliente pidió dos principios y el catálogo
+                    # los tiene juntos, la amoxicilina SOLA no es la respuesta: ofrecerla bajo
+                    # el título «AMOXICILINA ACIDO CLAVULANICO» es vender otro medicamento.
+                    # No se aplica a las SALES (potásico, sódico, clorhidrato…): esas sí son
+                    # intercambiables y descartarlas escondería el producto bueno.
+                    if _modificador not in _SALES_FARMACEUTICAS:
+                        con_mod = [
+                            x for x in products
+                            if _modificador in re.findall(
+                                r"[a-z0-9]+",
+                                _normalizar_tildes(
+                                    str(x.get("nombre") or x.get("producto") or "").lower()
+                                ),
+                            )
+                        ]
+                        if con_mod and len(con_mod) < len(products):
+                            logger.info(
+                                "buscar_medicamento: '%s' — %d producto(s) sin el principio "
+                                "'%s' descartados: la combinación sí está",
+                                nombre, len(products) - len(con_mod), _modificador,
+                            )
+                            products = con_mod
 
         if not products:
             # PASADA SIN LA DOSIS. «Seretide 25/250» → el sinónimo lo deja en
