@@ -2639,6 +2639,9 @@ class ToolRuntime:
         # levonorgestrel, el turno hacía una segunda búsqueda y el guard negaba el producto:
         # «No tengo PASTILLAS DEL DESPUES» con LEVONORGESTREL cotizado.
         self.sinonimos_usados: dict[str, str] = {}
+        # Lo fija `run_turn`: ¿el cliente no ha escrito nada en esta sesión? Decide si el
+        # saludo que se manda es el del NEGOCIO (bienvenida) o el corto.
+        self.primer_turno_sesion: bool | None = None
         # Aviso de vocabulario para el cliente ("a lo que te refieres lo tengo como
         # MASCARILLA"). Vive TODO el turno: `aviso_forma` se limpia en cada búsqueda y
         # una segunda búsqueda del mismo turno lo borraba antes de que el turno lo

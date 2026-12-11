@@ -569,6 +569,16 @@ async def run_turn(
             (i for i in range(len(history) - 1, -1, -1) if history[i].role == "user"),
             -1,
         )
+    # `history` es una ventana del final de `recientes`: el índice del mensaje de ESTE turno
+    # dentro de la lista completa se usa para descontarlo al decidir si es el primer turno.
+    _idx_actual_global = len(recientes) - len(history) + idx_actual
+    _primer_turno_sesion = _es_primer_turno_de_la_sesion(
+        recientes, indice_actual=_idx_actual_global
+    )
+    logger.info(
+        "saludo: ¿primer turno de la sesión? %s (ventana %.0f h)",
+        _primer_turno_sesion, SALUDO_SESION_HORAS,
+    )
     _ahora = datetime.now(timezone.utc)
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}] + [
         {
@@ -649,6 +659,7 @@ async def run_turn(
     # sinónimo; después el guard de «otro fármaco» comparaba 'pastillas del despues' con
     # 'levonorgestrel' y negaba el producto que el propio agente acababa de encontrar.
     # Registrarlo aquí (sobre lo que escribió el cliente) cierra ese hueco.
+    runtime.primer_turno_sesion = _primer_turno_sesion
     try:
         _sin_hit = _sinonimo_en_texto(user_text or "")
         if _sin_hit:
@@ -2058,7 +2069,11 @@ async def _tool_loop(
         else:
             await _send(
                 ctx, runtime._conv.id, runtime._crm_conv_id,
-                _saludo_de_bienvenida(runtime._profile, messages),
+                _saludo_de_bienvenida(
+                    runtime._profile,
+                    messages,
+                    getattr(runtime, "primer_turno_sesion", None),
+                ),
             )
         return None
 
@@ -4714,6 +4729,42 @@ _PALABRAS_PREGUNTA_PRECIO = {
 }
 
 
+# El saludo del negocio es un mensaje de BIENVENIDA (dirección, pedido de nombre), no algo
+# que se diga una vez en la vida del contacto. `_es_primer_turno` cuenta el historial ENTERO,
+# así que a un cliente que escribió hace tres días no le volvía a salir nunca: la farmacia
+# configuraba su saludo y solo lo veían los contactos nuevos. La ventana es la misma que usa
+# el contexto de producto (24 h): el mismo día es la misma sesión; al día siguiente, bienvenida.
+SALUDO_SESION_HORAS = LISTA_PRECIOS_TTL_HORAS
+
+
+def _es_primer_turno_de_la_sesion(
+    recientes: list[Any],
+    indice_actual: int | None = None,
+    ahora: datetime | None = None,
+) -> bool:
+    """¿El cliente no ha escrito nada en esta SESIÓN (últimas `SALUDO_SESION_HORAS`)?
+
+    `recientes` son los `BotMessage` de la conversación, del más viejo al más nuevo, e
+    incluyen el mensaje de ESTE turno — que se descarta por índice para no contarlo como
+    «ya escribió antes».
+    """
+    ahora = ahora or datetime.now(timezone.utc)
+    limite = ahora - timedelta(hours=SALUDO_SESION_HORAS)
+    for i, m in enumerate(recientes):
+        if indice_actual is not None and i == indice_actual:
+            continue  # el mensaje de este turno
+        if getattr(m, "role", None) != "user":
+            continue
+        creado = getattr(m, "created_at", None)
+        if creado is None:
+            return False  # sin fecha: conservador, no repetir la bienvenida
+        if getattr(creado, "tzinfo", None) is None:
+            creado = creado.replace(tzinfo=timezone.utc)
+        if creado >= limite:
+            return False  # ya escribió en esta sesión
+    return True
+
+
 def _es_primer_turno(messages: list[dict[str, Any]]) -> bool:
     """¿Este es el PRIMER mensaje del cliente en la sesión?
 
@@ -4915,7 +4966,11 @@ def _es_pedido_de_la_tienda(texto: str) -> bool:
     return "datos de facturacion" in t or "metodo de entrega" in t
 
 
-def _saludo_de_bienvenida(profile: Any, messages: list[dict[str, Any]] | None) -> str:
+def _saludo_de_bienvenida(
+    profile: Any,
+    messages: list[dict[str, Any]] | None,
+    primer_turno_sesion: bool | None = None,
+) -> str:
     """El saludo que recibe el cliente cuando abre el chat.
 
     Si la farmacia escribió su SALUDO en el menú Agente del CRM, ese texto manda — y se manda
@@ -4926,7 +4981,12 @@ def _saludo_de_bienvenida(profile: Any, messages: list[dict[str, Any]] | None) -
     A partir del segundo «hola» se usa el corto: repetir la dirección y el pedido de nombre
     cada vez que el cliente saluda sería ruido.
     """
-    if not _es_primer_turno(messages or []):
+    primer_turno = (
+        _es_primer_turno(messages or [])
+        if primer_turno_sesion is None
+        else primer_turno_sesion
+    )
+    if not primer_turno:
         return MENSAJE_SALUDO
     texto = (getattr(profile, "greeting", None) or "").strip()
     return texto or MENSAJE_SALUDO

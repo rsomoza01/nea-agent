@@ -67,3 +67,54 @@ def test_sin_historial_cuenta_como_primer_turno():
     """Sin historial no hay «segundo saludo»: es la apertura de la conversación."""
     assert _saludo_de_bienvenida(_Perfil(SALUDO_VIP), None) == SALUDO_VIP
     assert _saludo_de_bienvenida(_Perfil(SALUDO_VIP), []) == SALUDO_VIP
+
+
+# ── el saludo del negocio aplica a la SESIÓN, no una vez en la vida del contacto ──────
+def test_la_bienvenida_vuelve_en_una_sesion_nueva():
+    """`_es_primer_turno` cuenta el historial entero: un cliente que escribió hace días
+    no volvía a ver NUNCA el saludo que la farmacia configuró (dirección, pedido de nombre).
+    La sesión es la ventana de 24 h del contexto de producto."""
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from app.turn import SALUDO_SESION_HORAS, _es_primer_turno_de_la_sesion
+
+    ahora = datetime.now(timezone.utc)
+    assert SALUDO_SESION_HORAS == 24
+
+    def msg(role, horas):
+        return SimpleNamespace(role=role, created_at=ahora - timedelta(hours=horas))
+
+    # sólo el mensaje de este turno → bienvenida
+    assert _es_primer_turno_de_la_sesion([msg("user", 0)], indice_actual=0) is True
+    # ya escribió hace 30 min / 3 h → saludo corto
+    assert _es_primer_turno_de_la_sesion(
+        [msg("user", 0.5), msg("user", 0)], indice_actual=1
+    ) is False
+    assert _es_primer_turno_de_la_sesion(
+        [msg("user", 3), msg("user", 0)], indice_actual=1
+    ) is False
+    # escribió hace 30 h → sesión nueva, bienvenida otra vez
+    assert _es_primer_turno_de_la_sesion(
+        [msg("user", 30), msg("user", 0)], indice_actual=1
+    ) is True
+
+
+def test_el_saludo_de_la_sesion_manda_sobre_el_historial_viejo():
+    """El veredicto de sesión que calcula run_turn es el que decide, no el conteo crudo."""
+    from types import SimpleNamespace
+
+    from app.turn import _saludo_de_bienvenida
+
+    # `messages` dice «no es primer turno» (3 mensajes de usuario), pero la sesión sí lo es
+    historial = [
+        {"role": "user", "content": "hola"},
+        {"role": "assistant", "content": "…"},
+        {"role": "user", "content": "hola"},
+    ]
+    assert _saludo_de_bienvenida(_Perfil(SALUDO_VIP), historial) == "¡Hola! 👋 ¿Qué medicamento necesitas?\n\nEscríbeme el nombre y te digo precio y disponibilidad."
+    assert _saludo_de_bienvenida(_Perfil(SALUDO_VIP), historial, True) == SALUDO_VIP
+    assert (
+        _saludo_de_bienvenida(_Perfil(SALUDO_VIP), historial, False)
+        == "¡Hola! 👋 ¿Qué medicamento necesitas?\n\nEscríbeme el nombre y te digo precio y disponibilidad."
+    )
