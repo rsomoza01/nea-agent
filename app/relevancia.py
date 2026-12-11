@@ -504,11 +504,30 @@ def _difiere_por_sal(a: str, b: str) -> bool:
 # de las fases previas, que no se toca).
 _TYPO_PREFIJO_MIN = 3
 
+# Parentesco mínimo para aceptar un typo de UNA sola edición: prefijo o sufijo común de
+# 4 letras. 3 deja pasar 'ponte'≈'ponce' (DENCORUB PONCE ante «ponte una oxitocina»).
+_TYPO_KINSHIP_MIN = 4
+
 
 def _prefijo_comun(a: str, b: str) -> int:
     """Letras iniciales idénticas entre a y b."""
     n = 0
     for ca, cb in zip(a, b):
+        if ca != cb:
+            break
+        n += 1
+    return n
+
+
+def _sufijo_comun(a: str, b: str) -> int:
+    """Letras FINALES idénticas entre a y b.
+
+    Un typo de tecleo conserva el final tan a menudo como el principio
+    ('metmorfina'→'metformina': prefijo 3, sufijo 6); sin mirar el sufijo se
+    rechazarían typos reales solo porque el error está en la segunda letra.
+    """
+    n = 0
+    for ca, cb in zip(reversed(a), reversed(b)):
         if ca != cb:
             break
         n += 1
@@ -543,8 +562,10 @@ def _es_desplazamiento(a: str, b: str) -> bool:
 def _typo_aceptable(a: str, b: str, dist: int, estricto: bool = False) -> bool:
     """¿La distancia `dist` entre a y b es un typo aceptable?
 
-    dist ≤ 1 → siempre (typo de una letra / transposición: comportamiento ya
-    validado). dist 2 → siempre, salvo con `estricto=True` (término de UN solo
+    dist ≤ 1 → sí, pero SOLO con parentesco: prefijo o sufijo común de
+    `_TYPO_KINSHIP_MIN` (4) letras, o un desplazamiento de carácter. Una
+    letra cambiada sin nada en común ('ponte'≈'ponce') es otra palabra.
+    dist 2 → siempre, salvo con `estricto=True` (término de UN solo
     token), donde se exige evidencia de parentesco: prefijo común de 3+ letras
     o desplazamiento de un carácter.
     """
@@ -559,7 +580,22 @@ def _typo_aceptable(a: str, b: str, dist: int, estricto: bool = False) -> bool:
     # rama de prefijo, que ahora exige diferencia de UNA letra.
     if b.startswith(a) or a.startswith(b):
         return False
-    if dist <= 1 or not estricto:
+    # UNA SOLA LETRA CAMBIADA TAMPOCO ES PRUEBA SUFICIENTE. «ponte» (imperativo de
+    # *poner*: «ponte una oxitocina») y «PONCE» (marca de DENCORUB) están a UNA edición y
+    # compartían solo 3 letras iniciales: el cliente que pidió oxitocina recibió DENCORUB
+    # ICE, DENCORUB POM y OVERSKIN 2 EN 1 como si fueran lo recetado (provider 36,
+    # 2026-12-11 16:52). Un typo conserva principio o final: se exige prefijo o sufijo
+    # común de `_TYPO_KINSHIP_MIN` letras, o un desplazamiento de carácter.
+    # Se pierde: 'ponte'≈'ponce' (prefijo 3, sufijo 1).
+    # Se conserva: 'omeprasol'≈'omeprazol' (prefijo 6), 'metmorfina'≈'metformina' (sufijo 6),
+    # 'lorsatan'≈'losartan' (desplazamiento), 'budecor'≈'budecort' (prefijo 7).
+    if dist <= 1:
+        return (
+            _prefijo_comun(a, b) >= _TYPO_KINSHIP_MIN
+            or _sufijo_comun(a, b) >= _TYPO_KINSHIP_MIN
+            or _es_desplazamiento(a, b)
+        )
+    if not estricto:
         return True
     return _prefijo_comun(a, b) >= _TYPO_PREFIJO_MIN or _es_desplazamiento(a, b)
 
@@ -748,6 +784,10 @@ _PRESENTACION_AUDIENCIA = {
     "adulto", "adultos", "pediatrico", "pediatrica", "nino", "nina", "ninos",
     "ninas", "infantil", "bebe", "bebes", "lactante", "lactantes", "mayores",
     "anciano", "ancianos",
+    # LA UNIDAD DE DOSIS NO IDENTIFICA. «oxitocina 20 unid» dejaba 'unid' como señal y el
+    # cliente leía «⚠️ No tengo UNID» (provider 36, 2026-12-11). No se tocan mg/ml/mcg/ui/
+    # cc/g: esos SÍ discriminan la concentración (ver el comentario de arriba).
+    "unid", "unids", "und", "unds",
 }
 
 # SUFIJOS COMERCIALES: acompañan a la marca pero NO la identifican.

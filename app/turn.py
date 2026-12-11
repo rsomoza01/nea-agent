@@ -6206,6 +6206,60 @@ _RE_AVISO_DOSIS_NEGADA = re.compile(
 )
 _RE_LINEA_DE_LISTA = re.compile(r"💊|\$|\bBs\b|^(?:👉|🛒|✅|⚠️|Ejemplo)", re.IGNORECASE)
 
+# Número SUELTO en un encabezado: «OXITOCINA 20», «IBUPROFENO 400». Sin unidad pegada, así
+# que `_RE_DOSIS_ENVASE` no lo ve; y como el cliente puede escribir la dosis con la unidad
+# hablada («20 unid»), el título se quedaba con una cantidad que ningún producto tiene.
+_RE_NUMERO_SUELTO = re.compile(r"(?<![\w.,])(\d{1,4}(?:[.,]\d+)?)(?![\w.,])")
+
+
+def _es_linea_de_encabezado(linea: str) -> bool:
+    """¿La línea es un ENCABEZADO de lista (todo en mayúsculas, corta, sin precio)?
+
+    Es la condición que separa «OXITOCINA 20» de una frase de prosa que también lleva un
+    número («Lo más parecido que tengo es esta presentación (la de 20 unidades no la
+    manejamos)»), donde no hay nada que corregir.
+    """
+    s = (linea or "").strip()
+    if not s or len(s) > 60 or _RE_LINEA_DE_LISTA.search(s):
+        return False
+    letras = [c for c in s if c.isalpha()]
+    return bool(letras) and all(c.isupper() for c in letras)
+
+
+def _titulo_sin_numero_ausente(texto: str) -> str:
+    """Quita del encabezado el número que NINGÚN producto de la lista tiene.
+
+    Caso real (provider 36, 2026-12-11 16:52), respuesta a «Ponte una oxitocina 20 unid
+    intramuscular» con OXITOCINA 10 U.I/1 ML en catálogo:
+
+        Lo más parecido que tengo es esta presentación (la de 20 unidades no la manejamos):
+
+        OXITOCINA 20                    ← encabeza con lo que acaba de negar
+        💊 1. OXITOCINA 10 U.I/1 ML VITALIS   $2,90
+
+    Se queda en «OXITOCINA». Solo aplica a encabezados (`_es_linea_de_encabezado`) y solo
+    al número que no aparece en ninguna línea de producto.
+    """
+    lineas: list[str] = list((texto or "").splitlines())
+    productos = " ".join(
+        ln for ln in lineas if _RE_LINEA_DE_LISTA.search(ln.strip())
+    ).lower().replace(" ", "")
+    if not productos:
+        return texto
+    for i, ln in enumerate(lineas):
+        if not _es_linea_de_encabezado(ln):
+            continue
+        for num in _RE_NUMERO_SUELTO.findall(ln):
+            num_n = num.replace(",", ".")
+            if num_n in productos:
+                continue
+            logger.info("título sin el número inexistente: quito %s de %r", num, ln.strip()[:40])
+            lineas[i] = re.sub(
+                rf"\s*(?<![\w.,]){re.escape(num)}(?![\w.,])", "", ln, count=1
+            ).strip(" -–,:.*")
+            return "\n".join(lineas)
+    return texto
+
 
 def _grupo_ya_en_carrito(prods: list[dict[str, Any]], runtime: Any) -> bool:
     """¿Alguno de estos productos lo agregó el backstop por elección de opción?"""
@@ -6282,6 +6336,11 @@ def _con_confirmacion_carrito(texto: str, runtime: Any) -> str:
 
 
 def _titulo_sin_dosis_negada(texto: str) -> str:
+    """Encabezado sin la dosis negada y sin el número que ningún producto tiene."""
+    return _titulo_sin_numero_ausente(_titulo_sin_dosis_negada_base(texto))
+
+
+def _titulo_sin_dosis_negada_base(texto: str) -> str:
     """Quita del ENCABEZADO la concentración que el propio mensaje acaba de negar.
 
     El aviso y el título pueden venir de caminos distintos (tool → backstop, o el LLM
@@ -8405,7 +8464,7 @@ _VERBOS_MOTIVO = re.compile(
     #      → "⚠️ No disponibles en el catálogo: XFAVOR DISPONIBILIDAD".
     r"disponibilidad|disponibilidad|gustaria|gustaría|me gustaria|me gustaría|"
     r"conocer|saber|consultar|cotizar|cotizacion|cotización|informacion|información|"
-    r"xfavor|x favor|porfavor|por favor|porfa|xfa|favor|deseo|desearia|desearía|"
+    r"xfavor|x favor|porfavor|por favor|por davor|davor|porfis|porfa|xfa|favor|deseo|desearia|desearía|"
     # SALUDO SUELTO. "Hola buenos días tendrá el medicamento Meropenen…" dejaba el término
     # "HOLA TENDRA" y el cliente leía "⚠️ No disponibles: HOLA TENDRA" (provider 33,
     # 2026-11-28 12:21). "buenos días" ya se quitaba; "hola" no.
@@ -8455,6 +8514,21 @@ _VERBOS_MOTIVO = re.compile(
     r"agrega|agregas|agregar|agregale|agrégale|agregalo|agregame|agrégame|"
     r"añade|añades|añadir|añademe|añádele|"
     r"sumale|súmale|sumame|incluye|incluyes|incluir|ponme|mete|adiciona|"
+    # APLICAR/DOSIFICAR NO ES EL NOMBRE DEL FÁRMACO. Caso real (provider 36, 2026-12-11
+    # 16:52): «Ponte una oxitocina 20 unid intramuscular» dejaba el término
+    #     «ponte oxitocina 20 unid»
+    # y el cliente leía «⚠️ No tengo UNID. De PONTE OXITOCINA 20 hay esto». Peor: con
+    # «ponte» el catálogo devuelve DENCORUB … PONCE (typo ponte→ponce) y el agente ofrece
+    # desodorante y champú como si fueran la oxitocina que le recetaron.
+    r"ponte|pon|ponle|ponerse|pongase|póngase|poniendose|poniéndose|"
+    r"coloca|colocar|coloque|colocate|colócalo|colocalo|"
+    r"inyecta|inyectar|inyectarse|inyecte|inyecten|inyecto|inyeccion|inyecciones|"
+    r"suministra|suministrar|suministre|administrar|administra|administrese|"
+    r"aplicarse|aplico|aplicado|aplicacion|aplicación|"
+    # LA UNIDAD NO ES LA CONCENTRACIÓN. «20 unid» son unidades de dosis; el término no
+    # puede quedarse con «unid» —«⚠️ No tengo UNID»— como si fuera un fármaco agotado.
+    # NO se tocan mg/ml/mcg/ui/g/cc: esas SÍ filtran la concentración.
+    r"unid|unids|und|unds|unidades|"
     # USO Y VERBOS DE EMPLEO, no el nombre del medicamento. Caso real (provider 33,
     # 2026-11-28 12:39): la clienta precisó «En gotas que se utilizan para la
     # nebulización» y el agente respondió
@@ -8482,9 +8556,12 @@ _VERBOS_MOTIVO = re.compile(
     r"decirme|decime|averiguar|averiguame|consultar|consultarme|"
     r"casualidad|por\s+si\s+acaso|de\s+pronto|quizas|quizás|tal\s+vez|"
     r"tendras|tendrás|tendriamos|tendríamos|conseguiras|conseguirás|"
+    # «ME CONFIRMA EL PRECIO» es un verbo de consulta, no un fármaco: el término quedaba
+    # en 'confirma' y el cliente leía «No tengo CONFIRMA».
+    r"confirma|confirmas|confirmame|confírmame|confirmar|confirme|confirmen|"
     r"amig[oa]s?|senor|señor|senora|señora|"
     r"por\s+fa|por\s+fis|"
-    r"estos|estas|aquellos|aquellas|esos|esas|"
+    r"estos|estas|aquellos|aquellas|esos|esas|ese|esa|eso|"
     r"por\s+favor\s+si|si\s+por\s+favor)\b",
     re.IGNORECASE,
 )
@@ -10599,9 +10676,14 @@ def _extraer_termino_medicamento(texto: str) -> str | None:
     # Verbos de consulta, relleno y apelativos de cortesía: nunca son parte del
     # medicamento.
     verbos = set(re.findall(r"[a-záéíóúüñ]+", _VERBOS_MEDICAMENTO.pattern))
+    # EL VOCABULARIO DEL MOTIVO ES UNO SOLO. `_sin_motivo` y este extractor tienen que
+    # descartar lo mismo, o el término limpio se vuelve a ensuciar al extraerlo: «Ponte una
+    # oxitocina 20 unid intramuscular» salía como «ponte oxitocina 20 unid» (provider 36,
+    # 2026-12-11) aunque `_VERBOS_MOTIVO` ya supiera que 'ponte' y 'unid' no son fármacos.
+    verbos_motivo = set(re.findall(r"[a-záéíóúüñ]+", _VERBOS_MOTIVO.pattern))
     excluidas = (
-        _FILLER | verbos | _VIAS_ADMINISTRACION | _CATEGORIAS_TERAPEUTICAS
-        | _APELATIVOS
+        _FILLER | verbos | verbos_motivo | _VIAS_ADMINISTRACION
+        | _CATEGORIAS_TERAPEUTICAS | _APELATIVOS
     )
     # Unidades de dosis que SÍ son parte del término: mg, ml, mcg, gotas, etc.
     unidades = {"mg", "ml", "mcg", "gotas", "ampolla", "ampollas", "jarabe",
