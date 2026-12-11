@@ -538,6 +538,14 @@ def _mismo_producto(a: str, b: str) -> bool:
 #
 # «osea» (o sea), «ser», «aver» (a ver), «ver», «necesito»… son ruido conversacional: si un
 # término se queda SOLO con esto, no es un medicamento y no se busca.
+# Sustantivos corrientes que NO son medicamento (para no buscarlos como fármaco).
+_NO_PRODUCTO_COMUN = {
+    "farmacia", "medicamento", "medicamentos", "medicina", "medicinas", "producto",
+    "productos", "manana", "tarde", "noche", "noche", "dia", "dias", "semana", "hoy",
+    "precio", "precios", "costo", "disponibilidad", "atencion", "gentil", "equivocado",
+    "equivocada", "realmente", "favor", "gracias", "saludo", "saludos", "señora",
+}
+
 _MULETILLAS_CONVERSACION = {
     # o sea / es decir
     "osea", "sea", "decir", "digo", "digamos",
@@ -4206,6 +4214,40 @@ class ToolRuntime:
                     "match": match,
                     "instrucciones": instruccion,
                 }
+            # ── RESCATE POR EL FÁRMACO QUE NOMBRÓ EL CLIENTE ────────────────────────
+            # Si la búsqueda de ESTE término no da nada y el cliente nombró un fármaco en su
+            # mensaje, se prueba con el suyo. El caso que lo motivó (provider 04,
+            # 2026-12-11): la clienta escribió que se llevó el medicamento equivocado
+            # (Cortynase) y que «el que realmente necesito es Fexofenadina»; la capa de
+            # comprensión degradó el principio a la MARCA «allegra», el catálogo no tiene
+            # ALLEGRA y el agente contestó «De allegra no tengo», con la FEXOFENADINA en
+            # inventario.
+            #
+            # El catálogo es el juez: se prueban (como mucho DOS) tokens del mensaje que
+            # parezcan fármaco, del último al primero — lo que el cliente pide suele ir al
+            # final de su mensaje. Nunca inventa: solo reformula la consulta con SUS palabras.
+            if not getattr(self, "rescate_del_cliente_hecho", False):
+                self.rescate_del_cliente_hecho = True
+                _, rescatados = await self._rescate_con_el_texto_del_cliente(nombre)
+                if rescatados:
+                    alternativas_cliente = rescatados
+                    self.med_not_found = False
+                    self.last_product = alternativas_cliente[0]
+                    self.last_products = alternativas_cliente
+                    self._acumular_productos_turno(alternativas_cliente)
+                    self.last_options = sorted(
+                        alternativas_cliente,
+                        key=lambda p: (
+                            p.get("precio") if isinstance(p.get("precio"), (int, float)) else 0
+                        ),
+                    )
+                    await self._log_med_query(nombre, alternativas_cliente, added_to_cart=False)
+                    return {
+                        "ok": True,
+                        "products": alternativas_cliente,
+                        "provider": data.get("provider"),
+                    }
+
             self.med_not_found = True
             # LA BÚSQUEDA FALLIDA INVALIDA LA LISTA ANTERIOR. `last_products` guarda la
             # lista de la ÚLTIMA búsqueda CON RESULTADOS, y los backstops de turn.py la
@@ -4579,6 +4621,51 @@ class ToolRuntime:
                 }
             )
         return salida
+
+    async def _rescate_con_el_texto_del_cliente(
+        self, nombre: str
+    ) -> tuple[str | None, list[dict[str, Any]]]:
+        """Busca con los fármacos que el CLIENTE nombró en su mensaje (hasta dos intentos).
+
+        Devuelve `(termino_encontrado, productos)`. Solo tokens que parezcan medicamento de
+        verdad y que no sean ya el término buscado. El catálogo decide: si con ese token hay
+        productos, se usan.
+        """
+        if not self._provider_id:
+            return None, []
+        texto = (self.texto_cliente or "").strip()
+        if not texto:
+            return None, []
+        normal = _normalizar_tildes(texto.lower())
+        candidatos: list[str] = []
+        for w in re.findall(r"[a-zñ][a-zñ0-9]{4,}", normal):
+            if w in _MULETILLAS_CONVERSACION or w in _PALABRAS_FUNCIONALES:
+                continue
+            if w in _PRESENTACION or w in _ATRIBUTOS_NO_PRODUCTO or w in _NO_PRODUCTO_COMUN:
+                continue
+            if w in _normalizar_tildes(nombre.lower()):
+                continue
+            if w not in candidatos:
+                candidatos.append(w)
+        # del final al principio: lo que el cliente pide suele ir al final
+        for token in reversed(candidatos[-6:]):
+            if not _termino_es_medicamento_plausible(token):
+                continue
+            try:
+                data = await self._ctx.crm.get_products(self._provider_id, q=token, limit=20)
+            except Exception:  # noqa: BLE001
+                return None, []
+            cand = _dedupe_por_nombre(data.get("products") or [])
+            encontrados = filtrar_relevantes(token, cand)
+            if encontrados:
+                logger.info(
+                    "buscar_medicamento: '%s' sin resultados — el cliente nombró '%s' y el "
+                    "catálogo SÍ lo tiene (%d productos); se usa ese término",
+                    nombre, token, len(encontrados),
+                )
+                self.last_term = token
+                return token, encontrados
+        return None, []
 
     async def _buscar_por_principio_activo(self, nombre: str) -> list[dict[str, Any]]:
         """Si la marca no está en el catálogo, pide al LLM el PRINCIPIO ACTIVO

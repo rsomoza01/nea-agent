@@ -69,6 +69,10 @@ from app.tools import (
     _VIAS_ADMINISTRACION,
     _sin_frase_de_indicacion,
     _sinonimo_en_texto,
+    _ATRIBUTOS_NO_PRODUCTO,
+    _MULETILLAS_CONVERSACION,
+    _NO_PRODUCTO_COMUN,
+    _PRESENTACION,
     _termino_es_medicamento_plausible,
     _clave_busqueda,
     _termino_sin_forma,
@@ -3423,7 +3427,10 @@ async def _tool_loop(
                         runtime.intent_termino = ent.termino
                         await runtime.registrar_decision_intencion(candidato)
                         if ent.hay_consulta:
-                            term = ent.termino or candidato
+                            term = _el_termino_de_la_capa_respeta_al_cliente(
+                                _texto_cliente_sin_marcadores(user_text) or user_text,
+                                ent.termino,
+                            ) or candidato
                             logger.info(
                                 "capa de comprensión: acto=%s (%s) — SE BUSCA %r (confianza %.2f)",
                                 ent.acto, ent.fuente, term, ent.confianza,
@@ -6445,6 +6452,76 @@ def _quitar_repeticiones(texto: str, user_text: str, history: list[Any]) -> str:
 # El umbral se compara sobre el NÚCLEO del término (la primera palabra significativa) con la
 # misma medida que `tools._UMBRAL_NUCLEO_MISMO_FARMACO`: por encima de 0.75 se considera el
 # mismo fármaco escrito de otra forma ('atamle'→'atamel', 'omeprasol'→'omeprazol').
+def _el_termino_de_la_capa_respeta_al_cliente(
+    texto_cliente: str, termino_capa: str | None
+) -> str | None:
+    """El término que propone la capa de comprensión, salvo que se haya inventado otra cosa.
+
+    Caso real (provider 04, 2026-12-11 18:53). La clienta escribió un mensaje largo diciendo
+    que se había llevado el medicamento equivocado (Cortynase) y que **lo que necesita es
+    Fexofenadina**. La capa devolvió `termino='allegra'` con confianza 0.85 y motivo «Allegra
+    es marca de la fexofenadina que pide» — un principio activo DEGRADADO a marca. El agente
+    buscó «allegra», no lo encontró y contestó «De allegra no tengo en el catálogo», sobre un
+    producto que la clienta no había nombrado y con la fexofenadina disponible.
+
+    Regla: la capa puede CORREGIR la escritura («omeprasol» → «omeprazol») o traducir un
+    nombre coloquial a su principio (lo sabe `_SINONIMOS_PRODUCTO`), pero no puede sustituir
+    una palabra del cliente por otra que no aparece en su mensaje. Si lo hace y el cliente
+    nombró un fármaco plausible, manda el del cliente.
+    """
+    if not termino_capa:
+        return termino_capa
+    texto = (texto_cliente or "").strip()
+    if not texto:
+        return termino_capa
+    capa_n = _normalizar_tildes(termino_capa.lower()).strip()
+    texto_n = _normalizar_tildes(texto.lower())
+    # 1) aparece tal cual en el mensaje → es palabra del cliente (o su corrección)
+    if capa_n and capa_n in texto_n:
+        return termino_capa
+    # 2) alguna palabra del mensaje se parece mucho → corrección de escritura
+    palabras = re.findall(r"[a-zñ0-9]+", texto_n)
+    for w in palabras:
+        if len(w) < 4:
+            continue
+        if difflib.SequenceMatcher(None, capa_n.split()[0], w).ratio() >= 0.8:
+            return termino_capa
+    # 3) el cliente usó un nombre coloquial que el vocabulario traduce (píldora del día
+    #    después → levonorgestrel): la traducción de la capa es legítima.
+    try:
+        if _sinonimo_en_texto(texto):
+            return termino_capa
+    except Exception:  # noqa: BLE001
+        pass
+    # 4) el cliente nombró un fármaco plausible → manda el suyo
+    propio = _extraer_termino_medicamento(_sin_motivo(texto)) or ""
+    if not (propio and _termino_es_medicamento_plausible(propio)):
+        # En un mensaje LARGO `_extraer_termino_medicamento` devuelve la frase entera, que no
+        # es plausible. Se busca el último token que parezca fármaco: lo que el cliente pide
+        # suele quedar al final («… lo que realmente necesito es Fexofenadina»).
+        propio = ""
+        for w in reversed(re.findall(r"[a-zñ][a-zñ0-9]{4,}", texto_n)):
+            if (
+                w in _MULETILLAS_CONVERSACION
+                or w in _PALABRAS_FUNCIONALES
+                or w in _PRESENTACION
+                or w in _ATRIBUTOS_NO_PRODUCTO
+                or w in _NO_PRODUCTO_COMUN
+            ):
+                continue
+            if _termino_es_medicamento_plausible(w):
+                propio = w
+                break
+    if propio and _termino_es_medicamento_plausible(propio):
+        logger.warning(
+            "capa de comprensión: propuso %r, que no está en el mensaje; manda el término "
+            "del cliente %r",
+            termino_capa, propio,
+        )
+        return propio
+    return termino_capa
+
+
 def _vino_de_un_sinonimo(cliente: str, runtime: Any) -> bool:
     """¿El término que escribió el cliente es uno que ESTE turno tradujo?
 
