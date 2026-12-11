@@ -65,3 +65,45 @@ def test_los_productos_de_la_combinacion_son_relevantes():
     for termino in ("amoxicilina acido clavulanico", "amoxicilina con acido clavulanico"):
         assert es_relevante(termino, CLAVUTRIM) is True, termino
         assert es_relevante(termino, CALOX) is True, termino
+
+
+# ── el buscador devuelve 20 y la combinación queda fuera del corte ─────────────────────
+def test_el_rescate_del_modificador_devuelve_la_combinacion():
+    """Con «amoxicilina acido clavulanico» el CRM devolvía 20 productos ACIDO FOLICO /
+    ACIDO IBUPROFENICO… y la combinación quedaba FUERA del corte de 20. El modificador del
+    pedido («clavulanico») no aparecía en ningún resultado, así que se busca solo por él y
+    se AÑADEN sus productos a la lista."""
+    from app.relevancia import tokens_farmaco
+    from app.tools import _dedupe_por_nombre, _dedupe_por_presentacion, filtrar_relevantes
+
+    termino = "amoxicilina acido clavulanico"
+    assert tokens_farmaco(termino)[-1] == "clavulanico"
+
+    def p(nombre, precio):
+        return {"producto": nombre, "productId": nombre, "nombre": nombre, "precio": precio}
+
+    # Lo que devolvió la búsqueda literal (sin la combinación)
+    inicial = filtrar_relevantes(
+        termino,
+        [
+            p("AMOXICILINA 500MG X 10CAPS VO DROTAFARMA", 1.54),
+            p("AMOXICILINA 500MG X12 CAPS BLUE MEDICAL", 2.70),
+            p("ACIDO FOLICO 5MG X30 TAB PLUSANDEX", 1.60),
+        ],
+    )
+    assert not any("CLAVULANICO" in x["producto"] for x in inicial)
+
+    # Lo que devuelve la búsqueda del modificador
+    rescate = filtrar_relevantes(
+        termino,
+        [
+            p("CLAVUTRIM CL AMOXICILINA /AC. CLAVULANICO 500/125 MG X10TAB", 7.0),
+            p("AMOXICILINA C/AC. CLAVULANICO 875/125 MG X14TAB CALOX", 20.0),
+        ],
+    )
+    assert len(rescate) == 2
+
+    union = _dedupe_por_presentacion(_dedupe_por_nombre(inicial + rescate))
+    nombres = [x["producto"] for x in union]
+    assert any("CLAVUTRIM" in n for n in nombres)
+    assert any("875/125" in n for n in nombres)

@@ -3892,6 +3892,46 @@ class ToolRuntime:
                 products = filtrar_relevantes(nombre, products, permitir_typo=not es_alias)
                 if products:
                     self.last_term = fallback
+        # ── RESCATE DEL TOKEN ESPECÍFICO ───────────────────────────────────────────────
+        # El buscador del CRM devuelve los 20 primeros SEGÚN SU RANKING. Con
+        # «amoxicilina acido clavulanico» (provider 36, 2026-12-11 13:29) esos 20 eran
+        # ACIDO FOLICO, ACIDO IBUPROFENICO, ACIDO TRANEXAMICO… y la combinación
+        # AMOXICILINA + AC. CLAVULANICO —que SÍ está en inventario— quedaba fuera del corte.
+        # El agente contestaba «el catálogo no trae la combinación» y ofrecía amoxicilina sola,
+        # justo lo que el cliente no puede usar.
+        #
+        # Si el token MODIFICADOR del pedido (el último fármaco: «clavulanico») no aparece en
+        # ningún producto devuelto, se busca por él y se AÑADEN sus resultados a la lista.
+        _farmacos_pedido = tokens_farmaco(nombre)
+        if products and len(_farmacos_pedido) >= 2:
+            _modificador = _farmacos_pedido[-1]
+            _aparece = any(
+                _modificador
+                in re.findall(
+                    r"[a-z0-9]+",
+                    _normalizar_tildes(str(p.get("nombre") or p.get("producto") or "").lower()),
+                )
+                for p in products
+            )
+            if not _aparece:
+                try:
+                    data_mod = await self._ctx.crm.get_products(
+                        self._provider_id, q=_modificador, limit=20
+                    )
+                except Exception:  # noqa: BLE001 — el rescate nunca rompe la búsqueda
+                    data_mod = {}
+                cand_mod = _dedupe_por_nombre(data_mod.get("products") or [])
+                extra_mod = filtrar_relevantes(nombre, cand_mod, permitir_typo=not es_alias)
+                if extra_mod:
+                    logger.info(
+                        "buscar_medicamento: '%s' — el modificador '%s' no estaba en los %d "
+                        "resultados; se busca solo por él y se añaden %d productos",
+                        nombre, _modificador, len(products), len(extra_mod),
+                    )
+                    products = _dedupe_por_presentacion(
+                        _dedupe_por_nombre(list(products) + list(extra_mod))
+                    )
+
         if not products:
             # PASADA SIN LA DOSIS. «Seretide 25/250» → el sinónimo lo deja en
             # «salmeterol 25/250», y el CRM devuelve 0 porque el catálogo lo llama
