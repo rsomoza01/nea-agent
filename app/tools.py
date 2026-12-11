@@ -3954,6 +3954,42 @@ class ToolRuntime:
                             )
                             products = con_mod
 
+            # ── LA MARCA NO DICE EL PRINCIPIO ──────────────────────────────────────────
+            # FULGRAM 875/125 (LETI) es amoxicilina + ácido clavulánico, pero su TÍTULO no
+            # nombra ninguno de los dos: ninguna búsqueda por texto lo encuentra. El registro
+            # oficial sí lo sabe, y el cruce por principio + dosis lo devuelve como
+            # alternativa. Se consulta para las COMBINACIONES (≥2 principios) y se AÑADE.
+            #
+            # Caso real (provider 36, 2026-12-11): «Amoxicilina con ácido clavulánico» listaba
+            # CLAVUTRIM ($7) y CALOX ($20) pero no FULGRAM ($40), que también está.
+            if len(_farmacos_pedido) >= 2 and self._provider_id:
+                try:
+                    eq = await self._ctx.crm.get_equivalente(self._provider_id, nombre)
+                except Exception:  # noqa: BLE001 — nunca rompe la búsqueda
+                    eq = {}
+                oficiales = self._normalizar_equivalentes(eq)
+                if oficiales:
+                    # El endpoint garantiza set de principios idéntico y misma dosis: no hace
+                    # falta volver a filtrar por relevancia (el título no lleva el nombre).
+                    faltan = {
+                        _normalizar_tildes(str(x.get("producto") or "").lower())
+                        for x in products
+                    }
+                    nuevos = [
+                        x for x in oficiales
+                        if _normalizar_tildes(str(x.get("producto") or "").lower()) not in faltan
+                    ]
+                    if nuevos:
+                        logger.info(
+                            "buscar_medicamento: '%s' — el cruce por principio añade %d "
+                            "producto(s) cuyo título no nombra el fármaco: %s",
+                            nombre, len(nuevos),
+                            [str(x.get("producto"))[:40] for x in nuevos],
+                        )
+                        products = _dedupe_por_presentacion(
+                            _dedupe_por_nombre(list(products) + nuevos)
+                        )
+
         if not products:
             # PASADA SIN LA DOSIS. «Seretide 25/250» → el sinónimo lo deja en
             # «salmeterol 25/250», y el CRM devuelve 0 porque el catálogo lo llama

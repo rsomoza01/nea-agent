@@ -124,3 +124,36 @@ def test_la_combinacion_manda_sobre_el_farmaco_solo():
     for sal in ("potasico", "sodico"):
         assert sal not in _SALES_FARMACEUTICAS  # por eso la comprobación es por lista
     assert "clorhidrato" in _SALES_FARMACEUTICAS
+
+
+def test_la_marca_cuyo_titulo_no_nombra_el_farmaco_entra_por_el_cruce():
+    """FULGRAM 875/125 (LETI) es amoxicilina + ácido clavulánico y su TÍTULO no nombra
+    ninguno de los dos: ninguna búsqueda por texto lo encuentra. El registro oficial sí lo
+    sabe, y el cruce por principio + dosis lo devuelve como alternativa (`sin_equivalente`
+    pasó a False en cuanto el doc quedó enriquecido). Se AÑADE a la lista."""
+
+    class _RT:
+        from app.tools import ToolRuntime as _T
+
+        _normalizar_equivalentes = _T._normalizar_equivalentes
+
+    eq = {
+        "principioActivo": ["amoxicilina", "acido clavulanico"],
+        "alternativas": [
+            {
+                "id": "36_7591585213198",
+                "nombre": "FULGRAM 875/125 MG X16 TAB VO LETI",
+                "precio": 40,
+                "precioBs": 37_576.0,
+                "principiosActivos": ["acido clavulanico", "amoxicilina"],
+                "dosis": "125 mg",
+                "forma": "tableta",
+                "match": "sin_forma",
+            }
+        ],
+        "sin_equivalente": False,
+    }
+    oficiales = _RT()._normalizar_equivalentes(eq)
+    assert [x["producto"] for x in oficiales] == ["FULGRAM 875/125 MG X16 TAB VO LETI"]
+    assert oficiales[0]["precio"] == 40
+    assert set(oficiales[0]["principiosActivos"]) == {"amoxicilina", "acido clavulanico"}
