@@ -1,0 +1,67 @@
+"""El LLM negaba la COMBINACIÓN teniendo la combinación en el catálogo.
+
+Caso real (provider 36, 2026-12-11 13:29):
+
+    cliente: "Buenas tardes, precio por favor de la Amoxicilina con ácido cuavulonico?"
+    agente : "El catálogo no trae la combinación con ácido clavulánico, pero esto es lo
+              que tengo en amoxicilina:"
+             💊 1. AMOXICILINA 500MG X 10CAPS VO DROTAFARMA   $1,54
+             💊 2. AMOXICILINA 500MG X12 CAPS BLUE MEDICAL    $2,70
+
+Y el catálogo del tenant SÍ tenía, disponibles:
+
+    CLAVUTRIM CL AMOXICILINA /AC. CLAVULANICO 500/125 MG X10TAB        $7,00
+    AMOXICILINA C/AC. CLAVULANICO 875/125 MG X14TAB CALOX              $20,00
+
+El log del turno confirma que la búsqueda los encontró:
+
+    buscar_medicamento: 'amoxicilina acido clavulanico' — 15/20 descartados por relevancia
+    cache del turno → [... 'amoxicilina con acido clavulanico'] (2 productos)
+
+El backstop de contradicción existía, pero `_niega_disponibilidad` no reconocía «no trae la
+combinación»: solo negaba el fármaco, no la presentación pedida. Negar la presentación es
+negar la disponibilidad — y el paciente se queda sin el antibiótico que sí hay.
+"""
+
+from app.relevancia import es_relevante
+from app.turn import _niega_disponibilidad
+
+CLAVUTRIM = "CLAVUTRIM CL AMOXICILINA /AC. CLAVULANICO 500/125 MG X10TAB"
+CALOX = "AMOXICILINA C/AC. CLAVULANICO 875/125 MG X14TAB CALOX"
+SOLA = "AMOXICILINA 500MG X 10CAPS VO DROTAFARMA"
+
+
+def test_la_frase_del_caso_se_reconoce_como_negativa():
+    texto = (
+        "El catálogo no trae la combinación con ácido clavulánico, pero esto es lo que "
+        "tengo en amoxicilina:"
+    )
+    assert _niega_disponibilidad(texto) is True
+
+
+def test_otras_formas_de_negar_la_presentacion():
+    for texto in (
+        "No trae la combinacion con acido clavulanico",
+        "No manejamos esa presentación, pero tengo estas:",
+        "No contamos con esa dosis",
+        "No llega en esa marca",
+        "No trabajamos esa combinación",
+    ):
+        assert _niega_disponibilidad(texto) is True, texto
+
+
+def test_lo_que_no_es_una_negativa_de_disponibilidad():
+    for texto in (
+        "Sí, tengo amoxicilina con ácido clavulánico",
+        "No trae efectos secundarios relevantes",
+        "Este jarabe no trae cuchara dosificadora",
+        "El empaque no trae prospecto",
+    ):
+        assert _niega_disponibilidad(texto) is False, texto
+
+
+def test_los_productos_de_la_combinacion_son_relevantes():
+    """La búsqueda por la combinación tiene que conservar los dos principios juntos."""
+    for termino in ("amoxicilina acido clavulanico", "amoxicilina con acido clavulanico"):
+        assert es_relevante(termino, CLAVUTRIM) is True, termino
+        assert es_relevante(termino, CALOX) is True, termino

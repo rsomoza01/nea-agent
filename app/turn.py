@@ -7029,6 +7029,20 @@ def _niega_disponibilidad(texto: str) -> bool:
         r"lo\s+tenemos|lo\s+tengo|disponemos|contamos|encuentro|encontramos|"
         r"existe|existen)"
         r"|no\s+(?:está|esta|estan|están)\s+disponible"
+        # «NO TRAE LA COMBINACIÓN». El LLM negaba la COMBINACIÓN —no el fármaco— y la
+        # negativa se escapaba de esta guarda. Caso real (provider 36, 2026-12-11 13:29):
+        #
+        #     cliente: "precio por favor de la Amoxicilina con ácido cuavulonico?"
+        #     agente : "El catálogo no trae la combinación con ácido clavulánico, pero esto
+        #               es lo que tengo en amoxicilina:" + AMOXICILINA 500MG (sin clavulánico)
+        #
+        # mientras el catálogo tenía CLAVUTRIM CL AMOXICILINA/AC. CLAVULANICO 500/125 ($7) y
+        # AMOXICILINA C/AC. CLAVULANICO 875/125 CALOX ($20,00). Negar la presentación pedida
+        # ES negar disponibilidad: el cliente se queda sin el antibiótico que sí hay.
+        r"|no\s+(?:trae|traen|traemos|maneja|manejamos|cuenta\s+con|contamos\s+con|"
+        r"trabajamos|llega|lleg[oó])\b"
+        r"[^.\n]{0,60}?\b(?:combinaci[oó]n|esa\s+dosis|esta\s+dosis|esa\s+presentaci[oó]n|"
+        r"esa\s+marca|ese\s+principio|ácido|acido)"
         r"|no\s+tiene\s+(?:información|ese|este|ese\s+medicamento|el)"
         r"|sin\s+(?:stock|existencia|disponibilidad)"
         r"|agotado|agotada|agotados"
