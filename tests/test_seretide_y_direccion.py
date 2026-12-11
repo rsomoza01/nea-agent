@@ -80,3 +80,15 @@ def test_la_plantilla_de_no_esta_nombra_el_termino():
     assert "seretide 25/250" in texto
     assert "principio activo" in texto
     assert "¿Cuál es el medicamento que buscas?" not in texto
+
+
+# ── 4) una FORMA no es un producto ─────────────────────────────────────────────────
+def test_una_forma_sola_no_es_un_producto():
+    """«Solo pregunté si tienen ese inhalador» no puede responderse «De inhalador no tengo»."""
+    from app.turn import _es_solo_forma
+
+    assert _es_solo_forma("inhalador") is True
+    assert _es_solo_forma("ese inhalador") is True
+    assert _es_solo_forma("Jarabe") is True
+    assert _es_solo_forma("salmeterol") is False
+    assert _es_solo_forma("seretide 25/250") is False

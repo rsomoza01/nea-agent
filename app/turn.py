@@ -1319,7 +1319,11 @@ async def run_turn(
                 final_text = guards.TPL_DIRECCION_ANOTADA
             # Se buscó lo que el cliente pidió y no está: se dice, no se le vuelve a
             # preguntar cuál medicamento busca (ya lo dijo).
-            elif runtime.last_term and not runtime.last_products:
+            elif (
+                runtime.last_term
+                and not runtime.last_products
+                and not _es_solo_forma(runtime.last_term)
+            ):
                 logger.info(
                     "G6 con búsqueda sin resultados ('%s'): se responde que no está",
                     runtime.last_term,
@@ -5121,6 +5125,25 @@ _PARECE_DOSIS = re.compile(
     r"sobres?|ampollas?|gotas?|óvulos|ovulos)\b",
     re.IGNORECASE,
 )
+
+
+# Una FORMA farmacéutica no es un producto. Si el único término buscado es «inhalador»,
+# responder «De inhalador no tengo en el catálogo» es tratar la forma como si fuera el
+# medicamento. Caso real (provider 04, 2026-12-10): tras mostrarle el inhalador el cliente
+# dijo «Solo pregunté si tienen ese inhalador».
+_SOLO_FORMA = re.compile(
+    r"^(?:(?:el|la|los|las|un|una|ese|esa|este|esta|esos|esas)\s+)?"
+    r"(?:inhalador(?:es)?|jarabes?|tabletas?|comprimidos?|capsulas?|cremas?|unguentos?|"
+    r"gotas?|ampollas?|supositorios?|ovulos?|solucion|suspension|polvo|parches?|"
+    r"sobres?|locion|gel|shampoo|jabon)$",
+    re.IGNORECASE,
+)
+
+
+def _es_solo_forma(termino: str) -> bool:
+    """¿El término es únicamente una forma farmacéutica («inhalador», «jarabe»)?"""
+    t = _normalizar_tildes((termino or "").strip())
+    return bool(_SOLO_FORMA.match(t))
 
 
 def _parece_direccion(texto: str) -> bool:
