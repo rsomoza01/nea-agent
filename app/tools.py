@@ -523,6 +523,43 @@ def _mismo_producto(a: str, b: str) -> bool:
     return ta == tb or ta <= tb or tb <= ta
 
 
+# Muletillas y verbos de la CONVERSACIÓN: no son parte del nombre de nada.
+#
+# Caso real (provider 36, 2026-12-11 18:26). El cliente aclaraba la forma del cefadroxilo que
+# acababa de ver:
+#
+#     "Está pastilla amiga, Pero la necesito es en pastilla osea tabletas, (no puede ser capsulas)"
+#
+# y el agente troceó esa frase en DOS «medicamentos»:
+#
+#     ⚠️ No disponibles en el catálogo: PASTILLA OSEA
+#     SER  ⚠️ No tengo SER en cápsulas. Lo tengo en: tabletas.
+#     💊 1. SERVILLETAS MIMLOT X160UND … (13 productos ajenos bajo el título SER)
+#
+# «osea» (o sea), «ser», «aver» (a ver), «ver», «necesito»… son ruido conversacional: si un
+# término se queda SOLO con esto, no es un medicamento y no se busca.
+_MULETILLAS_CONVERSACION = {
+    # o sea / es decir
+    "osea", "sea", "decir", "digo", "digamos",
+    # verbos copulativos y de necesidad
+    "ser", "es", "son", "era", "sera", "seria", "necesito", "necesita", "necesitaba",
+    "quiero", "quiere", "quisiera", "puede", "puedes", "podria", "podrias", "debe",
+    # mira / ver
+    "ver", "aver", "ve", "vea", "veamos", "mira", "mire", "fijate", "revisa", "si",
+    # trato y relleno
+    "amiga", "amigo", "senor", "senora", "porfa", "favor", "solo", "solamente",
+    "pregunte", "preguntaba", "consulta", "consultita", "duda", "dime",
+    # unidades de empaque (una cantidad no es un producto)
+    "caja", "cajas", "unidad", "unidades", "blister", "blisters",
+    # preposiciones y conjunciones de una letra («a ver si», «o sea»)
+    "a", "al", "y", "o", "u", "e",
+    # muletillas de la frase
+    "bueno", "buena", "entonces",
+    # OJO: NO van aquí "despues"/"antes"/"ahora": «pastillas del día después» tiene que
+    # seguir siendo un término plausible (lo traduce el vocabulario de producto).
+}
+
+
 def _termino_es_medicamento_plausible(term: str) -> bool:
     """True si el término parece un medicamento, no una frase del cliente.
 
@@ -563,6 +600,7 @@ def _termino_es_medicamento_plausible(term: str) -> bool:
         or w in _ENFERMEDADES
         or w in _ATRIBUTOS_NO_PRODUCTO
         or w in _PALABRAS_FUNCIONALES
+        or w in _MULETILLAS_CONVERSACION
         # Una FORMA farmacéutica sola tampoco: 'cápsulas', 'tabletas', 'ampollas' dicen
         # cómo viene el producto, no cuál es. Sin esto, la cabecera «…costo de las
         # siguientes cápsulas porfa» se cotizaba como «No disponible: CAPSULAS».

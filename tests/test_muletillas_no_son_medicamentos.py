@@ -1,0 +1,68 @@
+"""«pastilla osea» y «ser capsulas» no son medicamentos: son la frase del cliente.
+
+Caso real (provider 36, 2026-12-11 18:26). El cliente aclaraba la FORMA del cefadroxilo que
+acababa de ver:
+
+    cliente: "Está pastilla amiga, Pero la necesito es en pastilla osea tabletas,
+              (no puede ser capsulas)"
+    agente : ⚠️ No disponibles en el catálogo: PASTILLA OSEA
+             SER  ⚠️ No tengo SER en cápsulas. Lo tengo en: tabletas.
+             💊 1. SERVILLETAS MIMLOT X160UND … 13 productos ajenos bajo el título SER
+
+Y en el turno siguiente:
+
+    cliente: "Puedes ver la caja aver si son cápsulas o pastillas por favor"
+    agente : ⚠️ No tengo VER AVER PASTILLAS. No te ofrezco otro medicamento parecido…
+
+Todo sale del mismo sitio: `_termino_es_medicamento_plausible` aceptaba «ser», «osea», «aver»,
+«ver»… como si fueran nombres de fármaco, así que el troceo los proponía como medicamentos y
+el guard de «otro fármaco» los usaba para negar el cefadroxilo que estaba bien cotizado.
+"""
+
+from app.tools import _termino_es_medicamento_plausible
+from app.turn import _medicamentos_enumerados
+
+
+def test_la_aclaracion_de_forma_no_produce_medicamentos():
+    texto = (
+        "Está pastilla amiga , Pero la necesito es en pastilla osea tabletas, "
+        "( no puede ser capsulas )"
+    )
+    assert _medicamentos_enumerados(texto) == []
+
+
+def test_pedir_ver_la_caja_no_produce_medicamentos():
+    assert _medicamentos_enumerados(
+        "Puedes ver la caja aver si son cápsulas o pastillas por favor"
+    ) == []
+
+
+def test_las_muletillas_no_son_terminos_de_medicamento():
+    for termino in (
+        "pastilla osea",
+        "ser capsulas",
+        "ser",
+        "ver aver capsulas pastillas",
+        "osea",
+        "a ver si",
+        "necesito",
+        "cajas",
+        "ver la caja aver si son capsulas o pastillas por favor",
+    ):
+        assert _termino_es_medicamento_plausible(termino) is False, termino
+
+
+def test_los_medicamentos_de_verdad_siguen_pasando():
+    for termino in (
+        "cefadroxilo 500 mg",
+        "seretide 25/250",
+        "serum facial",
+        "verapamilo 80 mg",
+        "sertralina 50",
+        "caja de jeringas 3cc",
+        "levonorgestrel 1.5 mg",
+        "amoxicilina acido clavulanico",
+        "vitamina e",
+        "omega 3",
+    ):
+        assert _termino_es_medicamento_plausible(termino) is True, termino
