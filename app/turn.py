@@ -1317,6 +1317,16 @@ async def run_turn(
             if _parece_direccion(user_text) and not _es_opcion_numerada(user_text):
                 logger.info("G6 con dirección del cliente: se confirma la entrega, no la opción")
                 final_text = guards.TPL_DIRECCION_ANOTADA
+            # Se buscó lo que el cliente pidió y no está: se dice, no se le vuelve a
+            # preguntar cuál medicamento busca (ya lo dijo).
+            elif runtime.last_term and not runtime.last_products:
+                logger.info(
+                    "G6 con búsqueda sin resultados ('%s'): se responde que no está",
+                    runtime.last_term,
+                )
+                final_text = guards.TPL_NO_ESTA_EN_CATALOGO.format(
+                    termino=str(runtime.last_term).strip()
+                )
             # Con una lista ya mostrada, la pregunta correcta es POR LA OPCIÓN, no
             # "¿cuál es el medicamento que buscas?".
             else:
@@ -5103,6 +5113,16 @@ def _es_opcion_numerada(texto: str) -> bool:
     return bool(re.fullmatch(r"(?:la\s+|opci[oó]n\s+|n[uú]mero\s+)?\d{1,2}", t))
 
 
+# Dosis/presentación: "25/250", "850 mg", "120 dosis", "10 ml". Un texto así es una consulta
+# de medicamento, no una dirección.
+_PARECE_DOSIS = re.compile(
+    r"\d+\s*/\s*\d+"
+    r"|\d+\s*(?:mg|mcg|ml|cc|gr?|g|ui|iu|tab|tabs|caps?|comp|comprimidos?|dosis|"
+    r"sobres?|ampollas?|gotas?|óvulos|ovulos)\b",
+    re.IGNORECASE,
+)
+
+
 def _parece_direccion(texto: str) -> bool:
     """¿El texto parece una dirección de entrega?
 
@@ -5122,15 +5142,34 @@ def _parece_direccion(texto: str) -> bool:
     if len(re.sub(r"[^A-Za-zÁÉÍÓÚÑáéíóúñ]", "", t)) < 4:
         return False
     # Señales típicas de dirección en Venezuela.
+    # OJO: un NÚMERO SUELTO no es una dirección. Antes bastaba `|\d{1,4}` y por eso
+    # «Tendrán Seretide 25/250» y «tienen metformina 850» se tomaban por direcciones: el
+    # agente contestaba «Anoté la entrega en esa dirección 👌 ¿Confirmas el pedido?» a una
+    # consulta de inhalador (provider 04, 2026-12-10 19:23 y otra vez 19:28).
+    if _PARECE_DOSIS.search(t):
+        return False
     señales = re.compile(
-        r"(\b(av(?:e|enida)?|calle|callej[oó]n|carrera|carera|urbanizaci[oó]n|urb|"
-        r"sector|barrio|manzana|mz|parcela|pc|residencias|res\.|edificio|edif|"
-        r"torre|apto|apartamento|aparta|piso|pto|casa|cas\.|quinta|qta|villa|"
-        r"vereda|pasaje|pje|transversal|diagonal|bloque|nro|n[uú]mero|#)\b"
-        r"|\d{1,4})",
+        r"\b(av(?:e|enida)?|calle|callej[oó]n|carrera|carera|urbanizaci[oó]n|urb|"
+        r"sector|barrio|manzana|mz|parcela|pc|residencias|edificio|edif|"
+        r"torre|apto|apartamento|aparta|piso|casa|quinta|qta|villa|"
+        r"vereda|pasaje|pje|transversal|diagonal|bloque|"
+        r"centro\s+comercial|c\.?\s?c\.)\b",
         re.IGNORECASE,
     )
-    return bool(señales.search(t))
+    if señales.search(t):
+        return True
+    # También se dan direcciones sin la palabra «calle»:
+    #   "Que estoy ubicada en la sambisente con 53"   (provider 04, 2026-11-30)
+    if re.search(
+        r"\b(ubicad[oa]s?|vivo\s+en|vivimos\s+en|estoy\s+en|estamos\s+en|"
+        r"mi\s+direcci[oó]n|direcci[oó]n\s+es|entrega\s+en|entregar\s+en|"
+        r"retirar\s+en|retiro\s+en)\b",
+        t,
+        re.I,
+    ):
+        return True
+    # "<zona> con <número>" — intersección: "sambisente con 53"
+    return bool(re.search(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{4,}\s+con\s+\d{1,4}\b", t))
 
 
 def _hay_pregunta_de_entrega(runtime: Any) -> bool:

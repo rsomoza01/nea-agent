@@ -288,6 +288,17 @@ TPL_DIRECCION_ANOTADA = (
     "o quieres agregar algo más?"
 )
 
+# Cuando el turno YA buscó lo que pidió el cliente y el catálogo no lo tiene, preguntarle
+# «¿cuál es el medicamento que buscas?» es no escucharlo: lo acaba de decir.
+# Caso real (provider 04, 2026-12-10):
+#     cliente: "Buenas noche. Tendrán Seretide 25/250"
+#     agente : "No tengo información confirmada… ¿Cuál es el medicamento que buscas?"
+TPL_NO_ESTA_EN_CATALOGO = (
+    "De {termino} no tengo en el catálogo ahora mismo 😕 Si quieres, dímelo por el "
+    "principio activo (por ejemplo el genérico) y lo busco así, o te confirmo el "
+    "nombre tal como viene en la caja."
+)
+
 
 def afirma_dato_catalogo(texto: str) -> bool:
     """G6: el texto del AGENTE afirma precio con dígitos, cantidad de stock o principio activo directo."""

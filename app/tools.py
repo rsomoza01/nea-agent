@@ -2252,6 +2252,17 @@ _SINONIMOS_PRODUCTO: dict[str, str] = {
     # TERAGRIP y NOXPIRIN (antigripales), que sería una respuesta peligrosa a esa pregunta.
     #
     # Las frases LARGAS van antes: `_con_sinonimo_conocido` se queda con la primera que casa.
+    # SERETIDE = salmeterol + fluticasona. El registro oficial del INHRR resuelve la marca
+    # a UN solo componente ('fluticasona propionato') y por eso el cruce por principio no
+    # encuentra la combinación que el catálogo SÍ tiene («SALMETEROL-FLUTICASONA X 120 DOSIS»):
+    #     GET /api/bot/equivalente?termino=Seretide → {principioActivo:[fluticasona propionato],
+    #                                                  sin_equivalente: true}
+    # Buscar «salmeterol» (o «fluticasona») sí la encuentra; buscar «salmeterol fluticasona»
+    # devuelve 0. Caso real (provider 04, 2026-12-10 19:23): «Tendrán Seretide 25/250» →
+    # «no tengo», con el inhalador en catálogo a $27,70.
+    "seretide diskus": "salmeterol",
+    "seretide evohaler": "salmeterol",
+    "seretide": "salmeterol",
     # OJO: `_extraer_termino_medicamento` descarta «dia» (palabra funcional), así que el
     # término que llega aquí suele ser «pastillas del despues». Esa forma tiene que estar.
     "pastillas del despues": "levonorgestrel",
@@ -2295,6 +2306,28 @@ def _con_sinonimo_conocido(term: str) -> tuple[str, str]:
                 "Esto es lo que hay:"
             )
     return term, ""
+
+
+def _sin_dosis_ni_unidades(term: str) -> str:
+    """El término sin la dosis ni la unidad: «salmeterol 25/250» → «salmeterol».
+
+    El buscador del CRM es literal con lo que recibe: `q=salmeterol` devuelve
+    «SALMETEROL-FLUTICASONA X 120 DOSIS», pero `q=salmeterol 25/250` devuelve 0 (la dosis no
+    aparece con esa grafía en el nombre). Esta pasada solo se intenta cuando la búsqueda
+    literal ya falló, y el resultado se re-filtra contra el término ORIGINAL, así que la dosis
+    no puede colar un producto ajeno.
+    """
+    t = re.sub(
+        r"\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|ml|cc|gr?|g|ui|iu|dosis|tabs?|caps?|comp)\b",
+        " ",
+        term or "",
+        flags=re.IGNORECASE,
+    )
+    t = re.sub(r"\b\d+\s*/\s*\d+\b", " ", t)
+    t = re.sub(r"\b\d+\b", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    # si se quedó sin letras no hay nada que buscar
+    return t if re.search(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}", t) else ""
 
 
 def _sinonimo_en_texto(texto: str) -> tuple[str, str] | None:
@@ -3856,6 +3889,30 @@ class ToolRuntime:
                 products = filtrar_relevantes(nombre, products, permitir_typo=not es_alias)
                 if products:
                     self.last_term = fallback
+        if not products:
+            # PASADA SIN LA DOSIS. «Seretide 25/250» → el sinónimo lo deja en
+            # «salmeterol 25/250», y el CRM devuelve 0 porque el catálogo lo llama
+            # «SALMETEROL-FLUTICASONA X 120 DOSIS». Se reintenta sin números ni unidades.
+            # Caso real (provider 04, 2026-12-10 19:23): con el inhalador en catálogo a
+            # $27,70 el cliente recibió «no tenemos» y un «Anoté la entrega en esa
+            # dirección» que no venía a cuento.
+            _sin_dosis = _sin_dosis_ni_unidades(nombre)
+            if _sin_dosis and _sin_dosis != nombre:
+                data_d = await self._ctx.crm.get_products(
+                    self._provider_id, q=_sin_dosis, limit=20
+                )
+                candidatos_d = _dedupe_por_nombre(data_d.get("products") or [])
+                products = filtrar_relevantes(
+                    nombre, candidatos_d, permitir_typo=not es_alias
+                )
+                if products:
+                    logger.info(
+                        "buscar_medicamento: '%s' sin resultados — encontrado sin la dosis "
+                        "('%s', %d productos)",
+                        nombre, _sin_dosis, len(products),
+                    )
+                    self.last_term = _sin_dosis
+                    data = data_d
         if not products:
             # SEGUNDA PASADA por variantes de escritura ANTES de rendirse.
             # El catálogo matchea Levenshtein ≤1; esto cubre distancia 2 y las
