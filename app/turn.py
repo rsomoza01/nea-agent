@@ -1319,6 +1319,25 @@ async def run_turn(
                 final_text = guards.TPL_DIRECCION_ANOTADA
             # Se buscó lo que el cliente pidió y no está: se dice, no se le vuelve a
             # preguntar cuál medicamento busca (ya lo dijo).
+            elif _es_solo_forma(runtime.last_term or ""):
+                # «Solo pregunté si tienen ese inhalador»: la FORMA no es el producto y ya
+                # se le mostró cuál es. Se repite la lista que acaba de ver, no se le
+                # pregunta otra vez «¿cuál es el medicamento que buscas?».
+                _previos = list(
+                    getattr(getattr(runtime, "_conv", None), "last_options", None) or []
+                )
+                if _previos:
+                    logger.info(
+                        "G6 con solo-forma ('%s'): se repite la lista que ya vio",
+                        runtime.last_term,
+                    )
+                    final_text = _lista_con_aviso(
+                        _previos,
+                        runtime.last_term or "",
+                        "\n\n" + MENSAJE_SUGERIDO_CARRITO,
+                    )
+                else:
+                    final_text = guards.TPL_VERIFICACION_CATALOGO
             elif (
                 runtime.last_term
                 and not runtime.last_products
@@ -1435,7 +1454,7 @@ async def run_turn(
 
     # Si lo cotizado es OTRO fármaco del que pidió el cliente, se responde honesto.
     # Va DESPUÉS de las guardas QA: un fármaco equivocado pesa más que cualquier veto.
-    if farmacia and final_text and runtime.last_products:
+    if farmacia and final_text and runtime.last_products and not _parece_direccion(user_text):
         _otro = _farmaco_distinto(user_text, runtime)
         if _otro:
             # La FORMA pedida no sale en el aviso: "No tengo BUSCAPINA AMP" sobre un
