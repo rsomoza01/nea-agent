@@ -1106,6 +1106,17 @@ async def run_turn(
         getattr(runtime, "last_products_term", None) or getattr(runtime, "last_term", "") or "",
         runtime.last_products or [],
     )
+    # LA CONCENTRACIÓN PEDIDA NO ESTÁ Y EL MODELO SE LO CALLA.
+    #
+    # «Amlodipina 5mg» recibía una lista de AMLODIPINA 10 MG sin decir que la de 5 no
+    # existe (provider 36, 2026-12-12). El aviso es determinista: se antepone.
+    if farmacia and final_text and "No tengo de" not in final_text:
+        _dosis_rt = getattr(runtime, "dosis_pedida_turno", "") or ""
+        if _dosis_rt and getattr(runtime, "last_products", None):
+            _aviso_d = _aviso_dosis_agotada(runtime.last_products, _dosis_rt)
+            if _aviso_d and _aviso_d not in final_text:
+                logger.info("backstop dosis: antepongo el aviso — %s", _aviso_d)
+                final_text = _aviso_d + "\n\n" + final_text
     if farmacia and final_text and _aviso_forma_rt and _aviso_forma_rt not in final_text:
         if _casi_rt:
             logger.info(
@@ -6952,6 +6963,33 @@ def _farmaco_distinto(user_text: str, runtime: Any) -> str | None:
         return None
     if _es_solo_saludo(cliente) or _es_solo_saludo(cliente.split()[0]):
         return None  # 'gracias muy amable' no es un fármaco
+    # ── EL MISMO FÁRMACO CON OTRA DOSIS NO ES «OTRO FÁRMACO» ──────────────────────────
+    #
+    # «Amlodipina 5mg» después de haber cotizado AMLODIPINA 10 MG recibía
+    #     «⚠️ No tengo AMLODIPINA 5MG. No te ofrezco otro medicamento parecido para no
+    #      confundirte: son cosas distintas.»
+    # cuando lo correcto es «no tengo de 5 mg; lo tengo en 10 mg» — el mismo fármaco, otra
+    # concentración (provider 36, 2026-12-12 13:38 y 18:47). Se comparan los términos SIN la
+    # dosis: si el nombre coincide, la diferencia es la concentración y la dice el aviso de
+    # dosis, no este guard.
+    _cliente_sin_dosis = re.sub(
+        r"\b\d+(?:[.,]\d+)?\s*(?:mg|mgs|gr|g|ml|mcg|ui|%)\b", " ", cliente.lower()
+    ).strip()
+    _buscado_sin_dosis = re.sub(
+        r"\b\d+(?:[.,]\d+)?\s*(?:mg|mgs|gr|g|ml|mcg|ui|%)\b", " ", term_buscado.lower()
+    ).strip()
+    if _cliente_sin_dosis and _buscado_sin_dosis:
+        _sim = difflib.SequenceMatcher(
+            None,
+            _normalizar_tildes(_cliente_sin_dosis),
+            _normalizar_tildes(_buscado_sin_dosis),
+        ).ratio()
+        if _sim >= 0.85:
+            logger.info(
+                "otro fármaco: '%s' es el MISMO fármaco que '%s' con otra dosis (%.2f) — "
+                "no se niega", cliente, term_buscado, _sim,
+            )
+            return None
     # ── EL PRODUCTO PEDIDO ESTÁ EN LO COTIZADO: NO ES "OTRO FÁRMACO" ──
     #
     # Este guard comparaba el término del cliente con `last_term` (la última búsqueda)

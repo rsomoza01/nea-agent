@@ -2666,6 +2666,9 @@ class ToolRuntime:
         self.avisos_equivalencias: list[str] = []
         # Aviso «no tengo X, por principio activo tengo:» — se calcula por búsqueda.
         self.sustitucion_pa = ""
+        # Dosis que pidió el cliente en ESTA búsqueda: el turno la usa para anteponer el
+        # aviso «no tengo de 5 mg, lo tengo en 10 mg» si el modelo se lo calla.
+        self.dosis_pedida_turno = ""
         # Formas de pago del tenant (markdown `paymenType` de providers/{id} en
         # Firestore). Se carga con buscar_medicamento/_info_provider; el resumen
         # del pedido lo muestra OBLIGATORIAMENTE (cada farmacia define el suyo).
@@ -4779,6 +4782,8 @@ class ToolRuntime:
                     "buscar_medicamento: '%s' → sustitución por principio activo %s",
                     nombre_pedido, self.principio_activo_resuelto,
                 )
+
+        self.dosis_pedida_turno = _extraer_dosis(nombre_pedido) or ""
 
         # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?
         # Se acumulan en una LISTA del turno: `aviso_forma` es por búsqueda y se pisa en cada
