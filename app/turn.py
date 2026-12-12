@@ -3122,6 +3122,9 @@ async def _tool_loop(
                             runtime.sustitucion_pa = (
                                 _cached[2] if len(_cached) > 2 else ""
                             ) or ""
+                            runtime.aviso_variante = (
+                                _cached[3] if len(_cached) > 3 else ""
+                            ) or ""
                             logger.info(
                                 "backstop receta: '%s' ya consultado en este turno — se reutiliza",
                                 med,
@@ -3133,6 +3136,7 @@ async def _tool_loop(
                                 list(prods),
                                 getattr(runtime, "aviso_forma", "") or "",
                                 getattr(runtime, "sustitucion_pa", "") or "",
+                                getattr(runtime, "aviso_variante", "") or "",
                             )
                         # EL TÉRMINO ERA EL LABORATORIO, NO UN MEDICAMENTO.
                         # Caso real (conv 7, provider 05, 2026-10-27): la foto de una caja de

@@ -2679,6 +2679,8 @@ class ToolRuntime:
         # aviso «no tengo de 5 mg, lo tengo en 10 mg» si el modelo se lo calla.
         self.dosis_pedida_turno = ""
         # «No tengo ANALPER FORTE. De ANALPER tengo:» — cuando se ofrece el fármaco solo.
+        # OJO: el reset va en el bloque de INICIO de la búsqueda, no al final (allí borraba
+        # el aviso que se acababa de calcular).
         self.aviso_variante = ""
         # ¿Hubo alguna búsqueda en ESTE turno? El guard de «otro fármaco» no puede dispararse
         # contra lo que se cotizó en el turno anterior.
@@ -3621,6 +3623,7 @@ class ToolRuntime:
         # magnesio (provider 36, 2026-12-12 18:29).
         self.principio_activo_resuelto = []
         self.sustitucion_pa = ""
+        self.aviso_variante = ""
         # Se resetean en CADA búsqueda: si no, el flag de la búsqueda anterior
         # ('calox' era un laboratorio) se arrastra al siguiente medicamento de la misma
         # receta y lo saltaría en silencio.
@@ -4882,7 +4885,6 @@ class ToolRuntime:
                 )
 
         self.dosis_pedida_turno = _extraer_dosis(nombre_pedido) or ""
-        self.aviso_variante = ""
         self.busqueda_en_turno = True
 
         # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?
@@ -4928,7 +4930,8 @@ class ToolRuntime:
                 # (backstop de receta) se perdía y el encabezado volvía a «ACIDO»
                 # (provider 36, 2026-12-12 18:37).
                 self.busquedas_previas[_clave_cache] = (
-                    list(products), self.aviso_forma, self.sustitucion_pa
+                    list(products), self.aviso_forma, self.sustitucion_pa,
+                    self.aviso_variante,
                 )
         logger.info(
             "buscar_medicamento: cache del turno → %s (%d productos, aviso=%r)",
