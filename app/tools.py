@@ -4810,7 +4810,12 @@ class ToolRuntime:
         # y la búsqueda se repetía (visto en producción, provider 05, 2026-11-08).
         for _clave_cache in {_clave_busqueda(nombre), _clave_busqueda(nombre_pedido)}:
             if _clave_cache:
-                self.busquedas_previas[_clave_cache] = (list(products), self.aviso_forma)
+                # El aviso de sustitución viaja CON los productos: al reutilizar la lista
+                # (backstop de receta) se perdía y el encabezado volvía a «ACIDO»
+                # (provider 36, 2026-12-12 18:37).
+                self.busquedas_previas[_clave_cache] = (
+                    list(products), self.aviso_forma, self.sustitucion_pa
+                )
         logger.info(
             "buscar_medicamento: cache del turno → %s (%d productos, aviso=%r)",
             sorted(self.busquedas_previas),

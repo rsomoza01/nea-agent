@@ -3071,11 +3071,16 @@ async def _tool_loop(
                             # Ya se consultó en ESTE turno (el LLM lo buscó hace un
                             # momento): se reutiliza. Sin esto, la misma búsqueda se
                             # repetía y el turno tardaba el doble.
-                            prods, aviso_previo = runtime.busquedas_previas[clave_med]
-                            prods = list(prods)
-                            # El aviso de forma viaja CON los productos: sin esto se
-                            # reutiliza la lista y se pierde el "No tengo X en grageas".
+                            _cached = runtime.busquedas_previas[clave_med]
+                            prods = list(_cached[0])
+                            aviso_previo = _cached[1] if len(_cached) > 1 else ""
+                            # Los avisos viajan CON los productos: sin esto se reutiliza la
+                            # lista y se pierde el "No tengo X en grajeas" y la sustitución
+                            # por principio activo.
                             runtime.aviso_forma = aviso_previo
+                            runtime.sustitucion_pa = (
+                                _cached[2] if len(_cached) > 2 else ""
+                            ) or ""
                             logger.info(
                                 "backstop receta: '%s' ya consultado en este turno — se reutiliza",
                                 med,
@@ -3084,7 +3089,9 @@ async def _tool_loop(
                             result = await runtime.execute("buscar_medicamento", {"nombre": med})
                             prods = (result or {}).get("products") or []
                             runtime.busquedas_previas[clave_med] = (
-                                list(prods), getattr(runtime, "aviso_forma", "") or "",
+                                list(prods),
+                                getattr(runtime, "aviso_forma", "") or "",
+                                getattr(runtime, "sustitucion_pa", "") or "",
                             )
                         # EL TÉRMINO ERA EL LABORATORIO, NO UN MEDICAMENTO.
                         # Caso real (conv 7, provider 05, 2026-10-27): la foto de una caja de
