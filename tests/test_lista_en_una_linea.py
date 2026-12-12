@@ -136,3 +136,19 @@ def test_tableta_capsula_y_comprimido_son_lo_mismo():
     familia_cap, etiqueta_cap = _forma_pedida("complejo b en capsulas")
     assert familia_cap == "solido"
     assert _aviso_forma(filtrados, "complejo b en capsulas", etiqueta_cap) == ""
+
+
+def test_la_apertura_de_tres_medicamentos_se_detecta():
+    """«Necesito una Prednisona y Omega tres de blíster y un naproxeno» → 3 medicamentos.
+
+    Es la entrada del guard `_faltan_medicamentos_anunciados`, que impide cerrar el pedido
+    (o saltar al menú de entrega) mientras falten los que el cliente enumeró.
+    """
+    from app.turn import _medicamentos_enumerados, _medicamentos_por_dosis
+
+    texto = "Necesito una Prednisona y Omega tres de blíster y un naproxeno"
+    lista = _medicamentos_enumerados(texto) or _medicamentos_por_dosis(texto)
+    assert len(lista) == 3, lista
+    assert lista[0] == "prednisona"
+    assert "omega" in lista
+    assert "naproxeno" in lista

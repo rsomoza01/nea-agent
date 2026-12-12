@@ -1755,6 +1755,65 @@ async def _fetch_context(
     return None
 
 
+async def _faltan_medicamentos_anunciados(
+    ctx: AppContext, runtime: Any, messages: list[dict[str, Any]]
+) -> list[str]:
+    """De los medicamentos que el cliente ENUMERÓ, los que aún no están en el carrito.
+
+    Caso real (provider 36, 2026-12-12). El cliente abrió con
+
+        "Necesito una Prednisona y Omega tres de blíster y un naproxeno"
+
+    y el agente, en cuanto tuvo la PREDNISONA en el carrito, pidió el método de entrega, la
+    dirección y el «SI». El pedido quedó registrado con UNO de los tres: el Omega y el
+    naproxeno se perdieron por el camino, y el cliente tuvo que repetir «son tres
+    medicamentos» tres veces («Mi vida son tres medicamentos»).
+
+    Un humano no cierra la caja mientras el cliente tenga cosas pendientes.
+    """
+    try:
+        items = await ctx.store.cart_items(
+            runtime._conv.id, session_hours=ctx.settings.cart_session_hours
+        )
+    except Exception:  # noqa: BLE001
+        return []
+    if not items:
+        return []
+    textos = [
+        str(m.get("content") or "")
+        for m in messages
+        if m.get("role") == "user" and m.get("content")
+    ][-12:]
+    anunciados: list[str] = []
+    for texto in reversed(textos):
+        lista = _medicamentos_enumerados(texto) or _medicamentos_por_dosis(texto)
+        if len(lista) >= 2:
+            anunciados = lista
+            break
+    if len(anunciados) < 2:
+        return []
+    # `CartItem` es un dataclass, no un dict
+    en_carrito = _normalizar_tildes(
+        " ".join(str(getattr(i, "producto", "") or "") for i in items).lower()
+    )
+    faltan: list[str] = []
+    for termino in anunciados:
+        # la CABEZA del término es lo que tiene que aparecer en el nombre del producto
+        cabeza = next(
+            (
+                w
+                for w in re.findall(r"[a-zñ]{5,}", _normalizar_tildes(termino.lower()))
+                if w not in _MULETILLAS_CONVERSACION
+                and w not in _NO_PRODUCTO_COMUN
+                and w not in _PRESENTACION
+            ),
+            "",
+        )
+        if not cabeza or cabeza not in en_carrito:
+            faltan.append(termino)
+    return faltan
+
+
 async def _preguntar_metodo_entrega(
     ctx: AppContext, runtime: ToolRuntime
 ) -> None:
@@ -3639,6 +3698,20 @@ async def _tool_loop(
                     runtime._conv.id, session_hours=ctx.settings.cart_session_hours
                 )
                 if items_e:
+                    _faltan_e = await _faltan_medicamentos_anunciados(ctx, runtime, messages)
+                    if _faltan_e:
+                        logger.info(
+                            "guard entrega: el cliente anunció %d medicamento(s) y faltan %s "
+                            "— no pregunto entrega todavía",
+                            len(_faltan_e) + len(items_e), _faltan_e,
+                        )
+                        await _send(
+                            ctx, runtime._conv.id, runtime._crm_conv_id,
+                            "Antes de cerrar: me pediste "
+                            + ", ".join(_faltan_e)
+                            + ". ¿Te los busco para agregarlos al pedido?",
+                        )
+                        return None
                     logger.info(
                         "guard entrega: el LLM iba a mostrar el resumen sin preguntar "
                         "la entrega (%d producto(s)) — pregunto delivery/retiro",
@@ -3683,6 +3756,19 @@ async def _tool_loop(
                     # entrega. Un pedido sin método de entrega deja al humano sin saber
                     # si despachar o preparar para retiro.
                     if runtime._conv.delivery_method is None:
+                        _faltan_f = await _faltan_medicamentos_anunciados(ctx, runtime, messages)
+                        if _faltan_f:
+                            logger.info(
+                                "guard finalizar: faltan medicamentos anunciados %s — "
+                                "no cierro", _faltan_f,
+                            )
+                            await _send(
+                                ctx, runtime._conv.id, runtime._crm_conv_id,
+                                "Antes de cerrar: me pediste "
+                                + ", ".join(_faltan_f)
+                                + ". ¿Te los busco para agregarlos al pedido?",
+                            )
+                            return None
                         logger.info(
                             "guard finalizar: sin método de entrega — pregunto "
                             "delivery/retiro antes de cerrar"
