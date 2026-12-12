@@ -1773,16 +1773,27 @@ async def _bloque_total_del_carrito(ctx: AppContext, runtime: Any) -> str:
         return ""
     if not items:
         return ""
+    try:
+        return _bloque_total_del_carrito_texto(items)
+    except Exception as exc:  # noqa: BLE001
+        # El total es un ADORNO del aviso: si falla, el aviso sale sin él, nunca en silencio.
+        logger.warning("bloque de total del carrito falló: %s", exc)
+        return ""
+
+
+def _bloque_total_del_carrito_texto(items: list[Any]) -> str:
     lineas = ["🛒 *En el pedido:*"]
     total_usd = total_bs = 0.0
     hay_bs = True
     for i in items:
-        sub_usd = (i.precio_usd or 0) * i.cantidad
+        # `precio_usd` llega como Decimal de Postgres: sumarlo a un float revienta el turno
+        # (TypeError: unsupported operand type(s) for +=: 'float' and 'decimal.Decimal').
+        sub_usd = float(i.precio_usd or 0) * i.cantidad
         total_usd += sub_usd
         if i.precio_bs is None:
             hay_bs = False
         else:
-            total_bs += i.precio_bs * i.cantidad
+            total_bs += float(i.precio_bs) * i.cantidad
         lineas.append(f"•⁠  ⁠{i.cantidad}× {i.producto} — ${_fmt_ve(sub_usd)}")
     lineas.append("")
     lineas.append(
