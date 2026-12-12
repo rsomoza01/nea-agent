@@ -397,3 +397,22 @@ def test_el_aviso_nombra_el_termino_completo_del_cliente():
     )
     # el typo del cliente NO genera aviso: el fármaco está, mal escrito
     assert aviso("acetominofen", ["ACETAMINOFEN 650MG X 10COMP"]) == ""
+
+
+def test_compr_es_tableta_y_la_otra_forma_se_informa():
+    """«NITAZOXANIDA TAB» avisaba «No tengo en tabletas. Lo tengo en: suspensión» y debajo
+    listaba COMPR: la abreviatura no se reconocía como tableta (provider 36, 2026-12-12)."""
+    from app.tools import _aplicar_forma, _etiqueta_de_forma
+
+    ps = [
+        {"producto": "NITAZOXANIDA 500MG X6 COMPR VO DROTACA", "precio": 4.0},
+        {"producto": "NITAZOXANIDA 100M/5ML X60 ML SUS DROTACA", "precio": 5.13},
+        {"producto": "NITAZOXANIDA 500MG X6 COMPR VO DAC", "precio": 6.5},
+    ]
+    assert _etiqueta_de_forma("NITAZOXANIDA 500MG X6 COMPR VO DROTACA") == "tabletas"
+    assert _etiqueta_de_forma("NITAZOXANIDA 100M/5ML X60 ML SUS DROTACA") == "suspensión"
+
+    filtrados, aviso = _aplicar_forma(ps, "nitazoxanida tab")
+    assert [p["producto"][:6] for p in filtrados] == ["NITAZO", "NITAZO"]
+    assert all("COMPR" in p["producto"] for p in filtrados)
+    assert aviso == "ℹ️ También hay en suspensión."

@@ -1974,6 +1974,8 @@ def _correccion_por_largo_plausible(escrito: str, candidato: str) -> bool:
 _FORMA_CANONICA: dict[str, str] = {
     # líquidos orales
     "suspension": "suspensión", "suspensión": "suspensión", "susp": "suspensión",
+    # «SUS» y «SUSP» son las formas cortas del catálogo (SUS DROTACA).
+    "sus": "suspensión", "susp.": "suspensión", "suspv": "suspensión",
     "jarabe": "jarabe", "jarabes": "jarabe", "jbe": "jarabe", "jarb": "jarabe",
     "jarab": "jarabe",
     "solucion": "solución oral", "solución": "solución oral",
@@ -1984,7 +1986,14 @@ _FORMA_CANONICA: dict[str, str] = {
     # sólidos orales
     "tableta": "tabletas", "tabletas": "tabletas", "tab": "tabletas", "tabs": "tabletas",
     "comprimido": "tabletas", "comprimidos": "tabletas", "comp": "tabletas",
-    "gragea": "tabletas", "grageas": "tabletas",
+    "gragea": "tabletas", "grageas": "tabletas", "grag": "tabletas",
+    "grage": "tabletas", "recub": "tabletas", "rec": "tabletas",
+    # ABREVIATURAS DEL CATÁLOGO. Los títulos vienen como
+    #   «NITAZOXANIDA 500MG X6 COMPR VO DROTACA»  · «ZOXAVAL 30ML SUSP VO VALMORCA»
+    # Sin estas formas, COMPR quedaba SIN forma (y se colaba en la lista como si fuera la
+    # tableta pedida) y el aviso decía «No tengo en tabletas. Lo tengo en: suspensión»
+    # mostrando comprimidos debajo (provider 36, 2026-12-12 20:47).
+    "compr": "tabletas", "comprs": "tabletas", "comp.": "tabletas",
     "capsula": "cápsulas", "cápsula": "cápsulas", "capsulas": "cápsulas",
     "cápsulas": "cápsulas", "cap": "cápsulas", "caps": "cápsulas",
     # BLÍSTER es el empaque de los SÓLIDOS (tabletas o cápsulas), no otra forma. Sin esto el
@@ -2001,7 +2010,8 @@ _FORMA_CANONICA: dict[str, str] = {
     "gel": "gel", "locion": "loción", "loción": "loción",
     # otros
     "ampolla": "inyectable", "ampollas": "inyectable", "inyectable": "inyectable",
-    "vial": "inyectable",
+    "vial": "inyectable", "iny": "inyectable", "inyect": "inyectable",
+    "solucion inyectable": "inyectable",
     "ovulo": "óvulos", "óvulo": "óvulos", "ovulos": "óvulos", "óvulos": "óvulos",
     # Abreviaturas que el catálogo pega al número de envase: 'METRONIDAZOL 500MG X 10OVU'
     # son ÓVULOS (reportado en provider 32, 2026-10-28: el agente negó los óvulos que sí
@@ -2112,15 +2122,22 @@ def _etiqueta_de_forma(titulo: str) -> str | None:
     if re.search(r"\bcolirios?\b", t):
         return "gotas oftálmicas"
     pruebas = (
-        (r"\bsusp", "suspensión"),
+        # «SUS DROTACA» es suspensión (catálogo abreviado); sin esto el título caía en el
+        # cajón 'líquido' y la suspensión no se reconocía como forma.
+        (r"\bsus(?:p)?\b|\bsusp", "suspensión"),
         (r"\b(jarabe|jarabes|jbe|jarb|jarab)\b", "jarabe"),
         (r"\b(solucion|sol\s*oral|solucion\s*oral)\b", "solución oral"),
         (r"\b(gotas|gtas|gts)\b", "gotas"),
         # SIN `\b` a la izquierda: el catálogo pega la forma al número
         # ('APIRET 500MGX10TAB', 'AMOXICILINA 500MGX20CAPS') y ahí no hay frontera de
         # palabra. Se exige que no venga precedido de una LETRA para no leer 'ESTABLE'.
-        (r"(?:^|[^a-z])(tab|tabs|tableta|tabletas|comp|comprimido|comprimidos|gragea|"
-         r"grageas)\b", "tabletas"),
+        # COMPR es la abreviatura de comprimido en los títulos del catálogo
+        # («NITAZOXANIDA 500MG X6 COMPR VO»). `comp\b` no la alcanza porque sigue la R, así
+        # que los comprimidos quedaban SIN FORMA y se colaban como si fueran la tableta
+        # pedida, mientras el aviso decía «lo tengo en suspensión» (provider 36,
+        # 2026-12-12 20:47).
+        (r"(?:^|[^a-z])(compr|comprs|comp|tab|tabs|tableta|tabletas|grag|gragea|"
+         r"grageas|recub)\b", "tabletas"),
         (r"(?:^|[^a-z])(cap|caps|capsula|capsulas)\b", "cápsulas"),
         (r"\b(sobre|sobres|granulado|granulados|granulada|polvo|sachet)\b", "polvo"),
         (r"\b(crema|cremas)\b", "crema"),
@@ -2331,7 +2348,23 @@ def _aplicar_forma(
     if not familia or not productos:
         return list(productos or []), ""
     filtrados = _filtrar_por_forma(productos, familia)
-    return filtrados, _aviso_forma(filtrados, termino, etiqueta)
+    aviso = _aviso_forma(filtrados, termino, etiqueta)
+    if not aviso and filtrados and len(filtrados) < len(productos):
+        # La forma pedida SÍ está (tabletas ≡ comprimidos): no hay nada que negar, pero si el
+        # catálogo también tiene otra presentación se dice — «ℹ️ También hay en suspensión».
+        otras = sorted(
+            {
+                e
+                for e in (
+                    _etiqueta_de_forma(str(p.get("producto") or p.get("nombre") or ""))
+                    for p in productos
+                )
+                if e and e != etiqueta and e != "líquido"
+            }
+        )
+        if otras:
+            aviso = f"ℹ️ También hay en {', '.join(otras)}."
+    return filtrados, aviso
 
 
 
