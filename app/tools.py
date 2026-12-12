@@ -612,6 +612,15 @@ _RELLENO_DOSIS: frozenset[str] = frozenset(
 )
 
 
+# Variantes comerciales que el buscador difuso ignora pero el cliente SÍ distingue.
+_VARIANTES_DE_MARCA: frozenset[str] = frozenset(
+    {
+        "forte", "fuerte", "plus", "max", "ultra", "junior", "kids", "pediatrico",
+        "retard", "sr", "mr", "xr", "noche", "dia", "gripa", "día", "extra",
+    }
+)
+
+
 def _dosis_valor(dosis: str) -> float:
     """El número de «12.5 mg» → 12.5 (0.0 si no hay)."""
     m = re.search(r"(\d+(?:[.,]\d+)?)", dosis or "")
@@ -4804,6 +4813,32 @@ class ToolRuntime:
                 "buscar_medicamento: '%s' — %d de la dosis pedida, %d de otra "
                 "concentración descartados", nombre_pedido, len(products), len(_otras_dosis),
             )
+        # ── LA VARIANTE PEDIDA NO ESTÁ EN NINGÚN TÍTULO ─────────────────────────────
+        #
+        # «Analper forte» devuelve ANALPER NAX y ANALPER PLUS (el buscador es difuso) y el
+        # mensaje acababa encabezado «ANALPER FORTE» + «Tengo estas opciones para Analper
+        # Forte»: afirmando una variante que no existe (provider 36, 2026-12-12 19:55).
+        if products and not self.aviso_variante:
+            _titulos_p = " ".join(
+                _normalizar_tildes(str(p.get("producto") or p.get("nombre") or "").lower())
+                for p in products
+            )
+            _faltan_variantes = [
+                w
+                for w in _normalizar_tildes(nombre_pedido.lower()).split()
+                if w in _VARIANTES_DE_MARCA and w not in _titulos_p
+            ]
+            if _faltan_variantes:
+                self.aviso_variante = (
+                    f"⚠️ No tengo {nombre_pedido.strip().upper()}. De "
+                    f"{(_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper()} "
+                    "tengo:"
+                )
+                logger.info(
+                    "buscar_medicamento: '%s' — la variante %s no está en el catálogo",
+                    nombre_pedido, _faltan_variantes,
+                )
+
         # ── ¿ESTOS PRODUCTOS SON UNA SUSTITUCIÓN POR PRINCIPIO ACTIVO? ────────────────
         #
         # Solo si el registro oficial resolvió el término en ESTA búsqueda y NINGÚN título
