@@ -218,3 +218,28 @@ def test_el_aviso_de_presentaciones_se_pega_antes_del_cierre():
     # el bloque de cierre sigue siendo lo último
     assert salida.index("👉 Para agregar") > salida.index("HIDROCLOROTIAZIDA")
     assert salida.rstrip().endswith("LISTO")
+
+
+def test_no_se_dice_es_la_unica_si_hay_mas_presentaciones():
+    """«Es la única presentación de hidroclorotiazida 12.5 mg que manejo» justo encima de
+    «el catálogo tiene 3 presentaciones» (provider 36, 2026-12-12 12:22)."""
+    from app.turn import _sin_unicidad_contradicha
+
+    class _R:
+        avisos_equivalencias = [
+            "ℹ️ De HIDROCLOROTIAZIDA 12.5 MG en 12.5 MG el catálogo tiene 3: te muestro la más económica."
+        ]
+
+    texto = (
+        "HIDROCLOROTIAZIDA 12.5 MG\n"
+        "💊 1. HIDROCLOROTIAZIDA DI-EUDRIN 12.5MG X  30 TAB VO BIOTECH\n"
+        "   $6,00  |  Bs 5.637,35\n\n"
+        "Es la única presentación de hidroclorotiazida 12.5 mg que manejo ahora mismo.\n\n"
+        "ℹ️ De HIDROCLOROTIAZIDA 12.5 MG en 12.5 MG el catálogo tiene 3: te muestro la más económica."
+    )
+    salida = _sin_unicidad_contradicha(texto, _R())
+    assert "única presentación" not in salida
+    # la lista y el aviso quedan intactos (incluidos los saltos de línea)
+    assert "💊 1. HIDROCLOROTIAZIDA DI-EUDRIN" in salida
+    assert "el catálogo tiene 3" in salida
+    assert salida.count("\n") >= 3

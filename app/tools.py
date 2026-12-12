@@ -612,6 +612,21 @@ _RELLENO_DOSIS: frozenset[str] = frozenset(
 )
 
 
+def _normalizar_dosis_pedida(dosis: str) -> str:
+    """«12.5MG» → «12.5 mg»: la MISMA clave que usa el CRM (`${dosisValor} ${dosisUnidad}`)."""
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(mgs?|gr|g|ml|mcg|ui|%)", (dosis or "").lower())
+    if not m:
+        return ""
+    valor = m.group(1).replace(",", ".")
+    try:
+        valor = f"{float(valor):g}"
+    except ValueError:
+        pass
+    unidad = m.group(2)
+    unidad = "mg" if unidad in {"mg", "mgs"} else "g" if unidad in {"gr", "g"} else unidad
+    return f"{valor} {unidad}"
+
+
 def _es_solo_dosis(termino: str) -> bool:
     """True si el término no nombra NADA más que una dosis («de 5mg», «500 mg», «de 10 mg»)."""
     if not re.search(r"\d", termino or ""):
@@ -2578,8 +2593,8 @@ class ToolRuntime:
         self._profile = profile or BusinessProfile()
         # proveedor (dirección, horario, ciudad).
         self._provider_id_val = provider_id or ""
-        # (provider, término) → cuántas presentaciones tiene el catálogo de esa molécula.
-        self._cache_equivalencias: dict[tuple[str, str], int] = {}
+        # (provider, término) → {total, porDosis} de las presentaciones de esa molécula.
+        self._cache_equivalencias: dict[tuple[str, str], dict[str, Any]] = {}
         # Avisos «de X hay N presentaciones» de TODOS los medicamentos del turno.
         self.avisos_equivalencias: list[str] = []
         # Formas de pago del tenant (markdown `paymenType` de providers/{id} en
@@ -3402,18 +3417,23 @@ class ToolRuntime:
         return resultado.to_tool_dict()
 
     async def _aviso_menos_opciones(self, termino: str, mostrados: list[dict[str, Any]]) -> str:
-        """«De HIDROCLOROTIAZIDA el catálogo tiene 4 presentaciones; te muestro 1.»
+        """«De HIDROCLOROTIAZIDA 12.5 MG el catálogo tiene 3 presentaciones...» — PRECISO.
 
-        El cliente pidió cinco medicamentos y vio UNA sola opción de hidroclorotiazida, sin
-        saber si era todo lo que hay (provider 36, 2026-12-12). El CRM cuenta las
-        presentaciones del mismo principio activo (`totalEquivalentes`, sin filtrar dosis ni
-        forma) y aquí se compara con lo que se está mostrando.
+        El aviso viejo solo comparaba totales por principio activo, así que decía «tiene 3
+        presentaciones» cuando las 3 eran 12.5, 25 y 50 mg: el cliente pedía 12.5 mg, veía una
+        sola y el mensaje le contradecía al agente («es la única presentación de 12.5 mg» …
+        «tiene 3 presentaciones»). Provider 36, 2026-12-12 12:22.
+
+        Ahora se mira el desglose por DOSIS:
+          - hay más MARCAS de la dosis pedida  → «hay N presentaciones de X MG; te muestro M»;
+          - solo hay OTRA concentración        → «de X MG solo manejo M; también hay Y».
         """
         if not mostrados or not termino:
             return ""
         clave = (self._provider_id, _clave_busqueda(termino))
+        info: dict[str, Any] = {}
         if clave in self._cache_equivalencias:
-            total = self._cache_equivalencias[clave]
+            info = self._cache_equivalencias[clave]
         else:
             try:
                 data = await self._ctx.crm.get_equivalente(
@@ -3421,19 +3441,55 @@ class ToolRuntime:
                 )
             except Exception:  # noqa: BLE001 — nunca romper la búsqueda por esto
                 return ""
-            total = int(data.get("totalEquivalentes") or 0) if data else 0
-            self._cache_equivalencias[clave] = total
+            if data:
+                info = {
+                    "total": int(data.get("totalEquivalentes") or 0),
+                    "porDosis": (data.get("presentaciones") or {}).get("porDosis") or {},
+                }
+            self._cache_equivalencias[clave] = info
+        total = int(info.get("total") or 0)
         if total <= len(mostrados):
             return ""
         droga = _termino_sin_forma(termino).upper()
-        logger.info(
-            "buscar_medicamento: '%s' — %d mostrados de %d en el catálogo; se avisa",
-            termino, len(mostrados), total,
+        por_dosis = {
+            str(k).strip().lower(): int(v)
+            for k, v in (info.get("porDosis") or {}).items()
+        }
+        dosis_ped = _normalizar_dosis_pedida(_extraer_dosis(termino) or "")
+        # 1) MARCAS de la MISMA dosis: son alternativas que sí le sirven.
+        if dosis_ped and por_dosis.get(dosis_ped, 0) > len(mostrados):
+            otra_marca = len(mostrados) == 1
+            logger.info(
+                "buscar_medicamento: '%s' — %d mostrados de %d con la misma dosis",
+                termino, len(mostrados), por_dosis.get(dosis_ped),
+            )
+            if otra_marca:
+                return (
+                    f"ℹ️ De {droga} en {dosis_ped.upper()} el catálogo tiene "
+                    f"{por_dosis[dosis_ped]}: te muestro la más económica. "
+                    "Dime si quieres ver las demás."
+                )
+            return (
+                f"ℹ️ De {droga} en {dosis_ped.upper()} hay {por_dosis[dosis_ped]} "
+                f"presentaciones y te muestro {len(mostrados)}. Dime si quieres ver las demás."
+            )
+        # 2) OTRAS CONCENTRACIONES: no son lo que pidió, pero existen y él decide.
+        otras = sorted(
+            (d for d in por_dosis if d and d != dosis_ped and d != "sin dosis"),
+            key=lambda d: por_dosis[d],
+            reverse=True,
         )
-        return (
-            f"ℹ️ De {droga} el catálogo tiene {total} presentaciones y te muestro "
-            f"{len(mostrados)}. Dime si quieres ver las demás."
-        )
+        if otras and dosis_ped:
+            logger.info(
+                "buscar_medicamento: '%s' — el catálogo solo tiene %s en otra dosis (%s)",
+                termino, dosis_ped, otras[:3],
+            )
+            return (
+                f"ℹ️ De {droga} ahora mismo solo tengo en {dosis_ped.upper()}. También hay en "
+                f"{', '.join(o.upper() for o in otras[:3])}; dime si te sirve otra "
+                "concentración."
+            )
+        return ""
 
     async def _buscar_medicamento(self, args: dict[str, Any]) -> dict[str, Any]:
         nombre = str(args.get("nombre") or "").strip()

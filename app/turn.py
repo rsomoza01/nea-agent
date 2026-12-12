@@ -1536,6 +1536,7 @@ async def run_turn(
         clean = _carrito_sin_limitaciones_inventadas(clean, runtime)
         # Y si se muestran menos presentaciones de las que el catálogo tiene, se dice.
         clean = _con_aviso_de_equivalencias(clean, runtime)
+        clean = _sin_unicidad_contradicha(clean, runtime)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
         clean = _sin_equivalencia_inventada(clean, runtime)
         # AGREGADO AL CARRITO + MENÚ DE ENTREGA EN EL MISMO TURNO.
@@ -3400,6 +3401,7 @@ async def _tool_loop(
                         # presentaciones» tienen que pegarse aquí, porque no pasan por el
                         # post-proceso de `run_turn`.
                         receta_final = _con_aviso_de_equivalencias(receta_final, runtime)
+                        receta_final = _sin_unicidad_contradicha(receta_final, runtime)
                         await _send(
                             ctx,
                             runtime._conv.id,
@@ -6544,6 +6546,58 @@ def _respuesta_por_separado(producto: dict[str, Any]) -> str:
         + MENSAJE_SUGERIDO_CARRITO
     )
 
+
+
+
+# ── «ES LA ÚNICA PRESENTACIÓN» NO PUEDE IR CON «TIENE 3 PRESENTACIONES» ─────────────
+#
+# Provider 36, 2026-12-12 12:22. La clienta pidió todas las presentaciones de
+# HIDROCLOROTIAZIDA 12.5 MG y recibió:
+#
+#     💊 1. HIDROCLOROTIAZIDA DI-EUDRIN 12.5MG X 30 TAB VO BIOTECH  $6,00
+#     «Es la única presentación de hidroclorotiazida 12.5 mg que manejo ahora mismo.»
+#     ℹ️ De HIDROCLOROTIAZIDA 12.5 MG el catálogo tiene 3 presentaciones y te muestro 1.
+#
+# Dos frases seguidas que se contradicen y dejan al cliente sin saber qué creer. La frase de
+# unicidad se cae: si el aviso dice que hay más, el aviso manda.
+_RE_UNICIDAD_PRESENTACION = re.compile(
+    r"(?:es|ser[ií]a)\s+la\s+[úu]nica\s+(?:presentaci[óo]n|opci[óo]n|marca|versi[óo]n)"
+    r"|solo\s+(?:tengo|manejo|hay|me\s+queda)\s+(?:una|1|un)\s+(?:presentaci[óo]n|opci[óo]n|marca)"
+    r"|no\s+(?:tengo|hay|manejo)\s+otras?\s+(?:presentaciones|opciones|marcas)",
+    re.IGNORECASE,
+)
+
+
+def _sin_unicidad_contradicha(texto: str, runtime: Any) -> str:
+    """Quita «es la única presentación de X» cuando el aviso dice que el catálogo tiene más."""
+    avisos = [a for a in (getattr(runtime, "avisos_equivalencias", None) or []) if a]
+    if not texto or not avisos:
+        return texto
+    # Nombres de fármaco con aviso de que hay más: «ℹ️ De HIDROCLOROTIAZIDA 12.5 MG en …»
+    drogas = set()
+    for a in avisos:
+        m = re.match(r"ℹ️\s+De\s+(.+?)\s+(?:en|ahora mismo|el catálogo)", a)
+        if m:
+            drogas.add(m.group(1).strip().upper())
+    if not drogas:
+        return texto
+    # Se trabaja LÍNEA a línea: recomponer con `" ".join(...)` aplastaba los saltos y
+    # destrozaba la lista de productos.
+    lineas = texto.split("\n")
+    conservadas = []
+    quitadas = 0
+    for linea in lineas:
+        if _RE_UNICIDAD_PRESENTACION.search(linea) and any(d in linea.upper() for d in drogas):
+            logger.info(
+                "aviso de presentaciones: quito la frase de unicidad «%s»", linea.strip()[:70]
+            )
+            quitadas += 1
+            continue
+        conservadas.append(linea)
+    if not quitadas:
+        return texto
+    salida = "\n".join(conservadas)
+    return re.sub(r"\n{3,}", "\n\n", salida).strip()
 
 
 def _con_aviso_de_equivalencias(texto: str, runtime: Any) -> str:
