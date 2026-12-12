@@ -4672,9 +4672,10 @@ class ToolRuntime:
                         nombre, len(products), _total_cat, len(_nuevos),
                         [str(x.get("producto"))[:40] for x in _nuevos],
                     )
-                    products = _dedupe_por_presentacion(
-                        _dedupe_por_nombre(list(products) + _nuevos)
-                    )
+                    # SOLO dedupe por NOMBRE, no por presentación: DI-EUDRIN y GENVEN son
+                    # dos marcas de 12.5 mg x30 y `_dedupe_por_presentacion` se quedaba con la
+                    # más barata —justo la que ya estaba— y el añadido desaparecía.
+                    products = _dedupe_por_nombre(list(products) + _nuevos)
 
         # ACOTAR A LA FORMA QUE PIDIÓ (suspensión, tabletas, gotas, crema…). Va aquí, en
         # el punto único de la búsqueda, para que TODOS los caminos lo hereden: el LLM
