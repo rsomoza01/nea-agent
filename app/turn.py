@@ -3314,8 +3314,12 @@ async def _tool_loop(
                             # una sustitución por principio activo.
                             titulo = med.strip().upper()
                             avisos[titulo] = _sustitucion_pa
-                        # (El «no tengo X» del grupo lo pone `_aviso_ausente` con el término
-                        # completo; el aviso de variante es para el camino del LLM.)
+                        # EL AVISO DE LA BÚSQUEDA VA CON SU GRUPO. `_formatear_receta` lo
+                        # recalcula sobre los productos YA filtrados por forma, así que se
+                        # pierde el «ℹ️ También hay en suspensión» (que necesita la lista
+                        # completa). Se inyecta el de la búsqueda.
+                        if aviso_forma_receta and titulo.upper() not in avisos:
+                            avisos[titulo.upper()] = aviso_forma_receta
                         if prods:
                             # el 3.er elemento es el nombre que escribió el cliente:
                             # `_formatear_receta` lo usa para decir «de GESLUTIN los
