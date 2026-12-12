@@ -3228,23 +3228,9 @@ async def _tool_loop(
                         # CARDIPIRINA… Encabezar eso con «ACIDO» (la primera palabra del
                         # producto) o con «ASAPROL» a secas es igual de confuso: hay que
                         # decir que es una SUSTITUCIÓN (provider 36, 2026-12-12 13:37).
-                        _pa_resuelto = getattr(runtime, "principio_activo_resuelto", None) or []
-                        _sustitucion_pa = ""
-                        if _pa_resuelto and prods:
-                            _titulos_prods = " ".join(
-                                _normalizar_tildes(
-                                    str(p.get("producto") or p.get("nombre") or "").lower()
-                                )
-                                for p in prods
-                            )
-                            _nucleo_med = _normalizar_tildes(
-                                (_termino_sin_forma(med) or med).lower()
-                            )
-                            if _nucleo_med and _nucleo_med not in _titulos_prods:
-                                _sustitucion_pa = (
-                                    f"⚠️ No tengo {med.strip().upper()}. Por principio activo "
-                                    f"({', '.join(_pa_resuelto)}) tengo:"
-                                )
+                        # La búsqueda ya decidió si estos productos son una sustitución por
+                        # principio activo (y de QUÉ fármaco: no se hereda entre grupos).
+                        _sustitucion_pa = getattr(runtime, "sustitucion_pa", "") or ""
                         if aviso_forma_receta:
                             _base_titulo = _termino_sin_forma(_base_titulo)
                         titulo = _base_titulo.upper()

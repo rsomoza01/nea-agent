@@ -2664,6 +2664,8 @@ class ToolRuntime:
         self._cache_equivalencias: dict[tuple[str, str], dict[str, Any]] = {}
         # Avisos «de X hay N presentaciones» de TODOS los medicamentos del turno.
         self.avisos_equivalencias: list[str] = []
+        # Aviso «no tengo X, por principio activo tengo:» — se calcula por búsqueda.
+        self.sustitucion_pa = ""
         # Formas de pago del tenant (markdown `paymenType` de providers/{id} en
         # Firestore). Se carga con buscar_medicamento/_info_provider; el resumen
         # del pedido lo muestra OBLIGATORIAMENTE (cada farmacia define el suyo).
@@ -3597,6 +3599,11 @@ class ToolRuntime:
         # ('buscapina grageas' → 'buscapina') y con él se pierde la forma pedida, así que
         # se guarda aparte para el cache del turno y para recuperar la forma.
         nombre_pedido = nombre
+        # El principio activo resuelto es de ESTA búsqueda, no del turno: si no se limpia, el
+        # ácido acetilsalicílico de ASAPROL se le achacaba al acetaminofén y al citrato de
+        # magnesio (provider 36, 2026-12-12 18:29).
+        self.principio_activo_resuelto = []
+        self.sustitucion_pa = ""
         # Se resetean en CADA búsqueda: si no, el flag de la búsqueda anterior
         # ('calox' era un laboratorio) se arrastra al siguiente medicamento de la misma
         # receta y lo saltaría en silencio.
@@ -4740,6 +4747,30 @@ class ToolRuntime:
                 "buscar_medicamento: '%s' — %d de la dosis pedida, %d de otra "
                 "concentración descartados", nombre_pedido, len(products), len(_otras_dosis),
             )
+        # ── ¿ESTOS PRODUCTOS SON UNA SUSTITUCIÓN POR PRINCIPIO ACTIVO? ────────────────
+        #
+        # Solo si el registro oficial resolvió el término en ESTA búsqueda y NINGÚN título
+        # lleva las palabras del fármaco pedido (ASAPROL → ASPIRINIL, CARDIPIRINA…).
+        if products and self.principio_activo_resuelto:
+            _palabras = [
+                w
+                for w in _normalizar_tildes((_termino_sin_forma(nombre_pedido) or "").lower()).split()
+                if len(w) >= 4 and w not in _MULETILLAS_CONVERSACION
+            ]
+            _titulos = " ".join(
+                _normalizar_tildes(str(p.get("producto") or p.get("nombre") or "").lower())
+                for p in products
+            )
+            if _palabras and not all(w in _titulos for w in _palabras):
+                self.sustitucion_pa = (
+                    f"⚠️ No tengo {nombre_pedido.strip().upper()}. Por principio activo "
+                    f"({', '.join(self.principio_activo_resuelto)}) tengo:"
+                )
+                logger.info(
+                    "buscar_medicamento: '%s' → sustitución por principio activo %s",
+                    nombre_pedido, self.principio_activo_resuelto,
+                )
+
         # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?
         # Se acumulan en una LISTA del turno: `aviso_forma` es por búsqueda y se pisa en cada
         # medicamento, así que en un mensaje con seis solo sobrevivía el último.
