@@ -664,6 +664,9 @@ async def run_turn(
     # 'levonorgestrel' y negaba el producto que el propio agente acababa de encontrar.
     # Registrarlo aquí (sobre lo que escribió el cliente) cierra ese hueco.
     runtime.primer_turno_sesion = _primer_turno_sesion
+    # Los mensajes del turno, para los guards que miran lo que el cliente ENUMERÓ
+    # (`_faltan_medicamentos_anunciados`).
+    runtime.mensajes_turno = messages
     try:
         _sin_hit = _sinonimo_en_texto(user_text or "")
         if _sin_hit:
@@ -1826,6 +1829,26 @@ async def _preguntar_metodo_entrega(
     Idempotente dentro del turno (`delivery_pregunta_enviada`) y contra el estado
     persistente (`delivery_pending`).
     """
+    # ANTES DE PREGUNTAR LA ENTREGA, LOS MEDICAMENTOS QUE FALTAN.
+    #
+    # El cliente abrió con «Necesito una Prednisona y Omega tres de blíster y un naproxeno» y
+    # en cuanto la prednisona entró al carrito el agente pidió entrega, dirección y «SI»: el
+    # pedido se cerró con 1 de 3 (provider 36, 2026-12-12). Aquí está el ÚNICO punto por el
+    # que pasan los seis sitios que envían el menú, así que el guard vive aquí.
+    _faltan_entrega = await _faltan_medicamentos_anunciados(
+        ctx, runtime, getattr(runtime, "mensajes_turno", []) or []
+    )
+    if _faltan_entrega:
+        logger.info(
+            "entrega: el cliente anunció más medicamentos (%s) — no pregunto la entrega",
+            _faltan_entrega,
+        )
+        await _send(
+            ctx, runtime._conv.id, runtime._crm_conv_id,
+            "Antes de cerrar: me pediste " + ", ".join(_faltan_entrega)
+            + ". ¿Te los busco para agregarlos al pedido?",
+        )
+        return
     conv = runtime._conv
     await ctx.store.update_conversation(conv.id, delivery_pending="method")
     conv.delivery_pending = "method"
