@@ -2241,6 +2241,32 @@ def _aviso_forma(
     return f"⚠️ No tengo {droga} en {etiqueta_pedida}."
 
 
+def _dosis_junto_al_farmaco(termino: str, mensajes: list[dict[str, Any]] | None) -> str:
+    """La dosis que el CLIENTE escribió junto al fármaco, cuando la herramienta la omitió.
+
+    El LLM llama `buscar_medicamento` con «hidroclorotiazida» a secas aunque el cliente haya
+    escrito «HIDROCLOROTIAZIDA 12.5 MG», y entonces la lista vuelve con 25 mg y con
+    combinaciones (provider 36, 2026-12-12 16:49). La dosis del mensaje manda.
+    """
+    droga = (_termino_sin_forma(termino) or termino or "").strip().lower()
+    if not droga or not mensajes:
+        return ""
+    textos = [
+        str(m.get("content") or "")
+        for m in mensajes
+        if m.get("role") == "user" and m.get("content")
+    ][-3:]
+    patron = (
+        re.escape(droga.split()[0])
+        + r"[^\n]{0,40}?(\d+(?:[.,]\d+)?\s*(?:mg|mgs|gr|g|ml|mcg|ui|%))"
+    )
+    for texto in reversed(textos):
+        m = re.search(patron, _normalizar_tildes(texto.lower()))
+        if m:
+            return m.group(1)
+    return ""
+
+
 def _solo_la_dosis_pedida(
     productos: list[dict[str, Any]], termino: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -4615,8 +4641,16 @@ class ToolRuntime:
             products, nombre, self._forma_del_pedido(nombre)
         )
         # La DOSIS pedida acota igual que la forma: «hidroclorotiazida 12.5 mg» no puede
-        # devolver la de 25 mg ni una combinación con bisoprolol.
-        products, _otras_dosis = _solo_la_dosis_pedida(products, nombre_pedido)
+        # devolver la de 25 mg ni una combinación con bisoprolol. Si la herramienta no trajo
+        # la dosis, se toma la que el cliente escribió junto al fármaco.
+        _dosis_para_filtrar = nombre_pedido
+        if not _extraer_dosis(nombre_pedido):
+            _dosis_cliente = _dosis_junto_al_farmaco(
+                nombre_pedido, getattr(self, "mensajes_turno", None)
+            )
+            if _dosis_cliente:
+                _dosis_para_filtrar = f"{nombre_pedido} {_dosis_cliente}"
+        products, _otras_dosis = _solo_la_dosis_pedida(products, _dosis_para_filtrar)
         if _otras_dosis:
             logger.info(
                 "buscar_medicamento: '%s' — %d de la dosis pedida, %d de otra "

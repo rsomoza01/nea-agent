@@ -264,3 +264,24 @@ def test_la_dosis_pedida_acota_la_lista():
     assert len(_solo_la_dosis_pedida(prods, "hidroclorotiazida")[0]) == 3
     # si esa dosis no existe, NO se deja la lista vacía
     assert len(_solo_la_dosis_pedida(prods, "hidroclorotiazida 50 mg")[0]) == 3
+
+
+def test_la_dosis_del_cliente_sirve_aunque_la_herramienta_la_omita():
+    """El LLM busca «hidroclorotiazida» a secas aunque el cliente escribiera «12.5 mg», y la
+    lista volvía con 25 mg y con BISOPROLOL/HIDROCLOROTIAZIDA (provider 36, 2026-12-12)."""
+    from app.tools import _dosis_junto_al_farmaco
+
+    msgs = [
+        {"role": "user", "content": "muéstrame todas las presentaciones de HIDROCLOROTIAZIDA 12.5 MG"}
+    ]
+    assert _dosis_junto_al_farmaco("hidroclorotiazida", msgs) == "12.5 mg"
+
+    lista = [
+        {
+            "role": "user",
+            "content": "• Olmesartan 40 mg blister\n• Hidroclorotiazida 12.5 mg (blister)\n• Omeprazol 20 mg blister",
+        }
+    ]
+    assert _dosis_junto_al_farmaco("hidroclorotiazida", lista) == "12.5 mg"
+    assert _dosis_junto_al_farmaco("omeprazol", lista) == "20 mg"
+    assert _dosis_junto_al_farmaco("diosmina", lista) == ""
