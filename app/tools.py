@@ -4540,6 +4540,15 @@ class ToolRuntime:
                 # exactamente el error que el cliente no perdona.
                 match = getattr(self, "equivalente_match", None)
                 pa = ", ".join(getattr(self, "principio_activo_resuelto", [])) or "el mismo principio activo"
+                # ESTE CAMINO HACE RETURN: el bloque de sustitución de más abajo no llega a
+                # ejecutarse, así que el aviso se fija aquí. Sin esto el encabezado salía
+                # «ACIDO» (la primera palabra del producto sustituto) en vez de «ASAPROL»
+                # (provider 36, 2026-12-12 18:41).
+                if getattr(self, "principio_activo_resuelto", None):
+                    self.sustitucion_pa = (
+                        f"⚠️ No tengo {nombre.strip().upper()}. Por principio activo "
+                        f"({pa}) tengo:"
+                    )
                 if match == "exacto":
                     instruccion = (
                         f"'{nombre}' NO está en el catálogo, pero SÍ hay {pa} con la MISMA "
