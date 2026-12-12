@@ -4823,20 +4823,38 @@ class ToolRuntime:
                 _normalizar_tildes(str(p.get("producto") or p.get("nombre") or "").lower())
                 for p in products
             )
-            _faltan_variantes = [
+            _palabras_pedidas = [
                 w
-                for w in _normalizar_tildes(nombre_pedido.lower()).split()
-                if w in _VARIANTES_DE_MARCA and w not in _titulos_p
+                for w in _normalizar_tildes(
+                    (_termino_sin_forma(nombre_pedido) or nombre_pedido).lower()
+                ).split()
+                if len(w) >= 3 and w not in _MULETILLAS_CONVERSACION and w not in _PRESENTACION
             ]
-            if _faltan_variantes:
+            # Una palabra del pedido que NO aparece en ningún título (con tolerancia a typos)
+            # significa que esa variante no existe: HEPAFOL **B12** → solo hay HEPAFOL a secas,
+            # y el modelo improvisaba «⚠️ No tengo B12. De HEPAFOL CAP hay esto».
+            _faltan_palabras = [
+                w
+                for w in _palabras_pedidas
+                if not re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p)
+                and not any(
+                    difflib.SequenceMatcher(None, w, t).ratio() >= 0.85
+                    for t in _titulos_p.split()
+                    if len(t) >= 4
+                )
+            ]
+            if _faltan_palabras:
+                _cabeza_aviso = " ".join(
+                    w.upper() for w in _palabras_pedidas if w not in _faltan_palabras
+                ) or (_termino_sin_forma(nombre_pedido) or nombre_pedido).upper()
+                # La presentación («cap») no va en el nombre del medicamento.
+                _mostrado = (_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper()
                 self.aviso_variante = (
-                    f"⚠️ No tengo {nombre_pedido.strip().upper()}. De "
-                    f"{(_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper()} "
-                    "tengo:"
+                    f"⚠️ No tengo {_mostrado}. De {_cabeza_aviso.strip()} tengo:"
                 )
                 logger.info(
-                    "buscar_medicamento: '%s' — la variante %s no está en el catálogo",
-                    nombre_pedido, _faltan_variantes,
+                    "buscar_medicamento: '%s' — no está en ningún título: %s",
+                    nombre_pedido, _faltan_palabras,
                 )
 
         # ── ¿ESTOS PRODUCTOS SON UNA SUSTITUCIÓN POR PRINCIPIO ACTIVO? ────────────────

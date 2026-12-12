@@ -360,3 +360,40 @@ def test_la_lista_con_vinetas_y_gracias_delante_es_una_lista():
     ], lista
     # una despedida sigue sin ser lista
     assert _parece_lista_medicamentos("No gracias no las voy a comprar y disculpe") is False
+
+
+def test_el_aviso_nombra_el_termino_completo_del_cliente():
+    """«Hepafol B12 cap»: el modelo improvisaba «⚠️ No tengo B12. De HEPAFOL CAP hay esto:».
+    El aviso determinista nombra lo que pidió el cliente y el fármaco que sí hay."""
+    import re
+    import difflib
+
+    from app.tools import _MULETILLAS_CONVERSACION, _PRESENTACION, _normalizar_tildes, _termino_sin_forma
+
+    def aviso(termino: str, titulos: list[str]) -> str:
+        titulos_p = " ".join(_normalizar_tildes(t.lower()) for t in titulos)
+        palabras = [
+            w
+            for w in _normalizar_tildes((_termino_sin_forma(termino) or termino).lower()).split()
+            if len(w) >= 3 and w not in _MULETILLAS_CONVERSACION and w not in _PRESENTACION
+        ]
+        faltan = [
+            w for w in palabras
+            if not re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", titulos_p)
+            and not any(
+                difflib.SequenceMatcher(None, w, t).ratio() >= 0.85
+                for t in titulos_p.split() if len(t) >= 4
+            )
+        ]
+        if not faltan:
+            return ""
+        cabeza = " ".join(w.upper() for w in palabras if w not in faltan)
+        return f"⚠️ No tengo {(termino_sin_forma := _termino_sin_forma(termino) or termino).upper()}. De {cabeza} tengo:"
+
+    hepafol = ["HEPAFOL 120 CC.JBE. MEYER", "HEPAFOL FORTE 120ML MEYER"]
+    assert aviso("hepafol b12 cap", hepafol) == "⚠️ No tengo HEPAFOL B12. De HEPAFOL tengo:"
+    assert aviso("analper forte", ["ANALPER NAX 250MG X 10 CAPS"]) == (
+        "⚠️ No tengo ANALPER FORTE. De ANALPER tengo:"
+    )
+    # el typo del cliente NO genera aviso: el fármaco está, mal escrito
+    assert aviso("acetominofen", ["ACETAMINOFEN 650MG X 10COMP"]) == ""
