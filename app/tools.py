@@ -275,7 +275,20 @@ ENVIO = {
     "despachenme", "motorizado", "delivery", "domicilio",
 }
 
+# PRISA Y MODO DE LA COTIZACIÓN: el cliente dice CÓMO o CON QUÉ APURO quiere el producto,
+# no cuál es. Misma familia que ENVIO/POR_SEPARADO: si no están, el matcher difuso los
+# busca en el catálogo y el cliente lee «⚠️ No disponibles: URGENCIA» o «TANTO JUNTOS».
+PRISA_MODO = {
+    "urgencia", "urgente", "urgentes", "urgentemente", "urge", "prisa", "apuro",
+    "apuros", "antemano", "tanto", "juntos", "juntas", "conjunto", "combinado",
+    "combinada", "combinados", "combinadas", "ambos", "ambas",
+}
+
 _PALABRAS_FUNCIONALES = {
+    # PRISA Y MODO DE COTIZAR: no son el nombre de nada. «Estoy buscando este medicamento
+    # con urgencia» dejaba 'urgencia' como término buscable (provider 36, 2026-12-12) y
+    # «— tanto por separado como juntos —» producía «No disponibles: TANTO JUNTOS».
+    *PRISA_MODO,
     # FRASE DE CONSULTA: el cliente anuncia la lista antes de enumerarla. No es un
     # medicamento y no puede encabezar el título ni la búsqueda (el cliente vería
     # "⚠️ No disponibles: COTIZAR SIGUIENTES MEDICAMENTOS"). MEDIDO: 0 productos reales

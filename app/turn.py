@@ -6257,6 +6257,36 @@ def _es_repregunta(oracion: str) -> bool:
 _INICIO_ORACION = re.compile(r"[.!?…\n]")
 
 
+def _pide_medicamento_en_el_texto(texto: str | None) -> bool:
+    """¿El mensaje NOMBRA un medicamento, aunque termine en cortesía?
+
+    Sirve para que un agradecimiento NO tape la consulta. Caso real (provider 36,
+    2026-12-12 09:05) — el cliente escribió una consulta completa y recibió el cierre:
+
+        «Buenos días. ¿Tienen disponible Pramipexol de 1 mg? Estoy buscando este
+          medicamento con urgencia Muchas gracias.»
+        → «¡Con gusto! 🙌 Si necesitas algo más, aquí estoy.»
+
+    y lo mismo con una lista de cinco medicamentos que acababa en «De antemano gracias».
+    Los dos terminaban en «gracias», y `_CIERRE_DEL_LEAD` mira el FINAL del mensaje: el
+    cierre se comía la consulta entera.
+
+    Se evalúa el texto SIN el marcador de cierre y se exige que quede un término de
+    medicamento plausible (o una enumeración con al menos uno). Así «gracias», «ok
+    gracias» o «perfecto, gracias» siguen siendo cierre.
+    """
+    cuerpo = _CIERRE_DEL_LEAD.sub(" ", texto or "")
+    candidatos = [_extraer_termino_medicamento(cuerpo)]
+    try:
+        candidatos.extend(_medicamentos_enumerados(cuerpo))
+    except Exception:  # noqa: BLE001 — un guard nunca debe romper el turno
+        pass
+    for cand in candidatos:
+        if cand and _termino_es_medicamento_plausible(cand):
+            return True
+    return False
+
+
 def _lead_esta_cerrando(texto: str | None) -> bool:
     """True si el mensaje del lead es un agradecimiento o una despedida.
 
@@ -6266,10 +6296,22 @@ def _lead_esta_cerrando(texto: str | None) -> bool:
     Está bien, gracias." — así que el marcador se busca al FINAL, no como mensaje
     completo: un "gracias" en medio suele anunciar una pregunta nueva ("gracias, me
     puedes decir el precio del atamel?").
+
+    Y un agradecimiento al FINAL tampoco cierra si el mensaje NOMBRA un medicamento:
+    «¿Tienen disponible Pramipexol de 1 mg? … Muchas gracias» es una consulta, no una
+    despedida (`_pide_medicamento_en_el_texto`).
     """
     if not texto:
         return False
-    return bool(_es_negativa_o_despedida(texto) or _CIERRE_DEL_LEAD.search(texto))
+    if not (_es_negativa_o_despedida(texto) or _CIERRE_DEL_LEAD.search(texto)):
+        return False
+    if _pide_medicamento_en_el_texto(texto):
+        logger.info(
+            "no es un cierre: el mensaje pide un medicamento además de la cortesía (%r)",
+            (texto or "")[:60],
+        )
+        return False
+    return True
 
 
 # ── ANTI-REPETICIÓN DEL TEXTO FINAL ────────────────────────────────────────────────
@@ -8806,6 +8848,11 @@ _VERBOS_MOTIVO = re.compile(
     #    PREFERIBLEMENTE 100ML". El cliente está describiendo el producto que quiere
     #    ("igual pero de 100 ml"), no nombrando otro fármaco.
     r"mismos?\s+componentes|componentes|preferiblemente|preferible|de\s+preferencia|"
+    # «— tanto por separado como juntos —» es CÓMO QUIERE LA COTIZACIÓN, no un producto.
+    # Caso real (provider 36, 2026-12-12 10:56): una lista de cinco medicamentos donde el
+    # cliente pedía «tanto por separado como juntos» terminó con
+    #     «⚠️ No disponibles en el catálogo: TANTO JUNTOS»
+    r"tanto|por\s+separado|separad[oa]s?|juntos|juntas|en\s+conjunto|combinad[oa]s?|"
     r"lo\s+mismo|equivalente|equivalencia|similar|parecido|sustituto|gen[eé]rico\s+de|"
     r"asi|así|pero|caja|exactamente|misma\s+presentacion|misma\s+presentación|"
     # DÓNDE ESTÁ EL CLIENTE, no qué medicamento pide. Caso real (provider 36,
@@ -8872,9 +8919,16 @@ _VERBOS_MOTIVO = re.compile(
     r"decirme|decime|averiguar|averiguame|consultar|consultarme|"
     r"casualidad|por\s+si\s+acaso|de\s+pronto|quizas|quizás|tal\s+vez|"
     r"tendras|tendrás|tendriamos|tendríamos|conseguiras|conseguirás|"
+    # «QUE TENGAS BUEN DÍA» cierra igual que «gracias»: el verbo suelto no es un fármaco.
+    r"tengas|tenga|tengan|tuvieras|tuviese|hayas|haya|"
     # «ME CONFIRMA EL PRECIO» es un verbo de consulta, no un fármaco: el término quedaba
     # en 'confirma' y el cliente leía «No tengo CONFIRMA».
     r"confirma|confirmas|confirmame|confírmame|confirmar|confirme|confirmen|"
+    # LA PRISA ES MOTIVO, NO FÁRMACO. «Estoy buscando este medicamento con urgencia Muchas
+    # gracias» (provider 36, 2026-12-12 09:05) dejaba el término
+    # «pramipexol 1 mg urgencia» y, peor, el mensaje entero se tomaba por un CIERRE porque
+    # acababa en «gracias» (ver `_lead_esta_cerrando`).
+    r"urgencia|urgente|urgentemente|urge|prisa|de\s+antemano|antemano|"
     r"amig[oa]s?|senor|señor|senora|señora|"
     r"por\s+fa|por\s+fis|"
     r"estos|estas|aquellos|aquellas|esos|esas|ese|esa|eso|"
