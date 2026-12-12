@@ -3314,6 +3314,12 @@ async def _tool_loop(
                             # una sustitución por principio activo.
                             titulo = med.strip().upper()
                             avisos[titulo] = _sustitucion_pa
+                        # LA VARIANTE PEDIDA NO ESTÁ («No tengo HEPAFOL B12. De HEPAFOL
+                        # tengo:»). Va con SU grupo: el aviso es de la búsqueda de este
+                        # medicamento, no del turno.
+                        _variante_grp = getattr(runtime, "aviso_variante", "") or ""
+                        if _variante_grp and not _sustitucion_pa:
+                            avisos[titulo] = _variante_grp
                         if prods:
                             # el 3.er elemento es el nombre que escribió el cliente:
                             # `_formatear_receta` lo usa para decir «de GESLUTIN los
