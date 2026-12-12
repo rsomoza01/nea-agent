@@ -3396,6 +3396,10 @@ async def _tool_loop(
                         # post-proceso de `run_turn`: el encabezado se corrige aquí.
                         receta_final = _titulo_sin_dosis_negada(receta_final)
                         receta_final = _con_confirmacion_carrito(receta_final, runtime)
+                        # La receta se envía DIRECTO: los avisos de «de X hay N
+                        # presentaciones» tienen que pegarse aquí, porque no pasan por el
+                        # post-proceso de `run_turn`.
+                        receta_final = _con_aviso_de_equivalencias(receta_final, runtime)
                         await _send(
                             ctx,
                             runtime._conv.id,
