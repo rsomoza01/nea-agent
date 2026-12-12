@@ -574,6 +574,45 @@ _MULETILLAS_CONVERSACION = {
 }
 
 
+# ── ¿El mensaje es SOLO la dosis? ────────────────────────────────────────────────────
+#
+# El agente preguntó «¿de cuántos mg lo necesitas?» y el cliente contestó «de 5mg». Ese
+# mensaje no nombra ningún medicamento: REFINA el que se acaba de buscar. Sin esta
+# comprobación se buscaba «5mg» a secas (y el guard de «otro fármaco» contestaba «⚠️ No
+# tengo 5MG») justo después de haber mostrado la PREDNISONA (provider 36, 2026-12-12).
+#
+# No se usa `_es_solo_dosis_y_forma`: ese helper es para las LÍNEAS de una receta
+# («500 mg / 30 tabletas recubiertas») y devuelve False con un mensaje de chat.
+_UNIDADES_DOSIS: frozenset[str] = frozenset(
+    {
+        "mg", "mgs", "miligramo", "miligramos", "gr", "grs", "g", "gramo", "gramos",
+        "mcg", "ug", "microgramo", "microgramos", "ml", "cc", "ui", "iu", "unidades",
+        "internacionales", "por", "ciento", "pct",
+    }
+)
+_RELLENO_DOSIS: frozenset[str] = frozenset(
+    {
+        "de", "del", "la", "el", "lo", "los", "las", "un", "una", "uno", "son", "es", "y",
+        "con", "en", "d", "por", "para", "favor", "dame", "quiero", "necesito", "aparta",
+        "apartame", "seria", "serian", "esa", "ese", "esa", "esas", "esos", "mg",
+    }
+)
+
+
+def _es_solo_dosis(termino: str) -> bool:
+    """True si el término no nombra NADA más que una dosis («de 5mg», «500 mg», «de 10 mg»)."""
+    if not re.search(r"\d", termino or ""):
+        return False  # sin cifra no hay dosis: «una», «de», «quiero» no refinan nada
+    t = _normalizar_tildes((termino or "").lower())
+    t = re.sub(r"[\d.,/]+", " ", t)
+    palabras = [
+        w
+        for w in re.findall(r"[a-zñ]+", t)
+        if len(w) > 1 and w not in _UNIDADES_DOSIS and w not in _RELLENO_DOSIS
+    ]
+    return not palabras
+
+
 def _termino_es_medicamento_plausible(term: str) -> bool:
     """True si el término parece un medicamento, no una frase del cliente.
 
@@ -3345,6 +3384,17 @@ class ToolRuntime:
         # las rondas reintentando búsquedas.
         self.pide_recomendacion = False
         self.pide_recomendacion_intentos = 0
+        # ── LA DOSIS SUELTA REFINA EL TÉRMINO ANTERIOR ──
+        #
+        # El agente preguntó «¿de cuántos mg lo necesitas?» y el cliente contestó «de 5mg»:
+        # se buscaba «5mg» a secas y no aparecía nada. Si el término es SOLO dosis o forma,
+        # se le pega el último término buscado (provider 36, 2026-12-12).
+        if _es_solo_dosis(nombre) and self.last_term:
+            nombre = f"{self.last_term} {nombre}".strip()
+            logger.info(
+                "buscar_medicamento: término solo-dosis '%s' → refino con last_term → '%s'",
+                nombre_pedido, nombre,
+            )
         # Se enciende si la respuesta salió del PRINCIPIO ACTIVO de una marca
         # ('depomedrol' → 'metilprednisolona'): ese cambio de término es legítimo y el
         # guard de "otro fármaco" no debe dispararse.

@@ -48,6 +48,7 @@ from app.state import (
     utcnow,
 )
 from app.tools import (
+    _es_solo_dosis,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
     ToolRuntime,
@@ -6725,6 +6726,12 @@ def _farmaco_distinto(user_text: str, runtime: Any) -> str | None:
         return None
     if not re.search(r"[a-záéíóúñ]", cliente):
         # Una lista de números es una SELECCIÓN de opciones, no un fármaco.
+        return None
+    if _es_solo_dosis(cliente):
+        # «de 5mg» NO es otro fármaco: es la dosis que el agente acaba de preguntar, y refina
+        # el término anterior (`last_term`). Antes se contestaba «⚠️ No tengo 5MG. No te
+        # ofrezco otro medicamento parecido…» justo después de haber mostrado la PREDNISONA
+        # (provider 36, 2026-12-12 09:57).
         return None
     if _es_solo_saludo(cliente) or _es_solo_saludo(cliente.split()[0]):
         return None  # 'gracias muy amable' no es un fármaco

@@ -85,3 +85,18 @@ def test_el_dinero_y_el_pedido_no_son_medicamentos():
     # los medicamentos de verdad no se tocan
     for termino in ("omega 3", "naproxeno 275", "prednisona 5mg", "vitamina c"):
         assert _termino_es_medicamento_plausible(termino) is True, termino
+
+
+def test_la_dosis_suelta_refina_el_termino_anterior():
+    """El agente preguntó «¿de cuántos mg lo necesitas?» y el cliente contestó «de 5mg»:
+    se buscaba «5mg» y el guard de otro fármaco decía «⚠️ No tengo 5MG» justo después de
+    mostrar la PREDNISONA (provider 36, 2026-12-12)."""
+    from app.tools import _es_solo_dosis
+
+    assert _es_solo_dosis("de 5mg") is True
+    assert _es_solo_dosis("500 mg") is True
+    assert _es_solo_dosis("de 10 mg") is True
+    # sin cifra no hay dosis («una» era el caso peligroso: refinaría a «prednisona una»)
+    assert _es_solo_dosis("una") is False
+    assert _es_solo_dosis("prednisona 5mg") is False
+    assert _es_solo_dosis("omega 3") is False
