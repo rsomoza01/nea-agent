@@ -10180,7 +10180,11 @@ def _parece_lista_medicamentos(texto: str) -> bool:
         # El separador puede cortar UN solo trozo (la 'y' de 'centrum y magnesio')
         # y el resto de la lista venir pegada con DOBLES ESPACIOS:
         # '… D2000 K2D3  alodipina 10  vitamina B12 centrum y magnesio'.
-        return len(_medicamentos_por_espacios(texto)) >= 2
+        if len(_medicamentos_por_espacios(texto)) >= 2:
+            return True
+        # Y puede haber UNA sola «y» al final de una lista que va toda seguida, cada ítem
+        # cerrado por su dosis o su forma ("… de 16mgr", "… en ampolla endovenoso").
+        return len(_medicamentos_por_dosis(texto)) >= 2
 
     # Sin separadores: varias LÍNEAS con medicamento (receta escrita en vertical).
     lineas = [l.strip() for l in texto.splitlines() if l.strip()]
@@ -10191,6 +10195,12 @@ def _parece_lista_medicamentos(texto: str) -> bool:
     # la lista y no puso comas. Sin esto el agente buscaba solo una parte
     # ('… D2000 K2D3  alodipina 10  vitamina B12 centrum y magnesio …').
     if len(_medicamentos_por_espacios(texto)) >= 2:
+        return True
+    # UNA LÍNEA sin comas NI dobles espacios: cada ítem acaba en su dosis o en su forma
+    # ("… de 16mgr", "… en ampolla endovenoso"). Los OCHO medicamentos que mandó el cliente
+    # del provider 36 (2026-12-12) entraban como UNA sola consulta y el agente contestaba
+    # solo el último.
+    if len(_medicamentos_por_dosis(texto)) >= 2:
         return True
     return False
 

@@ -69,3 +69,14 @@ def test_con_inyectable_en_la_lista_no_se_niega_la_forma():
     assert [p["producto"] for p in solo_inyectables] == [
         "DEXAMETASONA 8MG/2ML I.M/I.V  DROTAFARMA"
     ]
+
+
+def test_la_consulta_se_reconoce_como_lista():
+    """Sin esto el agente nunca entra en la rama de varios medicamentos."""
+    from app.turn import _parece_lista_medicamentos
+
+    assert _parece_lista_medicamentos(TEXTO) is True
+    # controles que NO son lista
+    assert _parece_lista_medicamentos("precio del atamel") is False
+    assert _parece_lista_medicamentos("precio de cefadroxilo 500 mg") is False
+    assert _parece_lista_medicamentos("No gracias no las voy a comprar y disculpe") is False
