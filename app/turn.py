@@ -6642,6 +6642,8 @@ def _con_aviso_de_equivalencias(texto: str, runtime: Any) -> str:
         _clave_n = _normalizar_tildes(
             re.sub(r"[\d.,]+\s*(?:mg|mgs|g|gr|ml|mcg|ui|%)", "", a.lower())
         )
+        # «CITRATO DE MAGNESIO» y «CITRATO MAGNESIO» son la misma nota.
+        _clave_n = re.sub(r"\b(?:de|del|la|el|los|las)\b", " ", _clave_n)
         _clave_n = re.sub(r"\s+", " ", _clave_n).strip()
         if _clave_n in _vistos:
             continue

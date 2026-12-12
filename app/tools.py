@@ -3557,12 +3557,18 @@ class ToolRuntime:
             partes = d.split()
             return bool(partes) and partes[-1] == _unidad_ped
 
+        def _dosis_artefacto(d: str) -> bool:
+            """«618.64 MG» no es una concentración que exista: es un artefacto de conversión."""
+            m = re.search(r"(\d+)[.,](\d+)", d or "")
+            return bool(m) and len(m.group(2)) >= 2
+
         otras = [
             d
             for d in por_dosis
             if d and d != dosis_ped and d != "sin dosis"
             # «240 ML» no es otra concentración de una cápsula: es otro envase.
             and _misma_unidad(d)
+            and not _dosis_artefacto(d)
             and (
                 not _valor_pedido
                 or not _dosis_valor(d)
