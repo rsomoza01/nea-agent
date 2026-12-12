@@ -3472,6 +3472,25 @@ class ToolRuntime:
         )
         return resultado.to_tool_dict()
 
+    async def _info_equivalencias(self, termino: str) -> dict[str, Any]:
+        """{total, porDosis, alternativas} del cruce por principio activo, con cache del turno."""
+        clave = (self._provider_id, _clave_busqueda(termino))
+        if clave in self._cache_equivalencias:
+            return self._cache_equivalencias[clave]
+        info: dict[str, Any] = {}
+        try:
+            data = await self._ctx.crm.get_equivalente(self._provider_id, termino, limit=5)
+        except Exception:  # noqa: BLE001 — nunca romper la búsqueda por esto
+            return {}
+        if data:
+            info = {
+                "total": int(data.get("totalEquivalentes") or 0),
+                "porDosis": (data.get("presentaciones") or {}).get("porDosis") or {},
+                "alternativas": data.get("alternativas") or [],
+            }
+        self._cache_equivalencias[clave] = info
+        return info
+
     async def _aviso_menos_opciones(self, termino: str, mostrados: list[dict[str, Any]]) -> str:
         """«De HIDROCLOROTIAZIDA 12.5 MG el catálogo tiene 3 presentaciones...» — PRECISO.
 
@@ -3486,23 +3505,7 @@ class ToolRuntime:
         """
         if not mostrados or not termino:
             return ""
-        clave = (self._provider_id, _clave_busqueda(termino))
-        info: dict[str, Any] = {}
-        if clave in self._cache_equivalencias:
-            info = self._cache_equivalencias[clave]
-        else:
-            try:
-                data = await self._ctx.crm.get_equivalente(
-                    self._provider_id, termino, limit=1
-                )
-            except Exception:  # noqa: BLE001 — nunca romper la búsqueda por esto
-                return ""
-            if data:
-                info = {
-                    "total": int(data.get("totalEquivalentes") or 0),
-                    "porDosis": (data.get("presentaciones") or {}).get("porDosis") or {},
-                }
-            self._cache_equivalencias[clave] = info
+        info = await self._info_equivalencias(termino)
         total = int(info.get("total") or 0)
         if total <= len(mostrados):
             return ""
@@ -4294,7 +4297,21 @@ class ToolRuntime:
             #
             # Caso real (provider 36, 2026-12-11): «Amoxicilina con ácido clavulánico» listaba
             # CLAVUTRIM ($7) y CALOX ($20) pero no FULGRAM ($40), que también está.
-            if len(_farmacos_pedido) >= 2 and self._provider_id:
+            # También cuando el buscador por TEXTO se dejó presentaciones: si el catálogo
+            # tiene más de las que devolvió, el cruce por principio las trae. Caso real
+            # (provider 36, 2026-12-12): «hidroclorotiazida 12.5 mg» mostraba UNA de las DOS
+            # que hay (DI-EUDRIN y GENVEN).
+            _cruzar = len(_farmacos_pedido) >= 2
+            if not _cruzar and self._provider_id and nombre:
+                _info_prev = await self._info_equivalencias(nombre)
+                _cruzar = int(_info_prev.get("total") or 0) > len(products)
+                if _cruzar:
+                    logger.info(
+                        "buscar_medicamento: '%s' — el texto devolvió %d y el catálogo tiene "
+                        "%s; se cruza por principio activo",
+                        nombre, len(products), _info_prev.get("total"),
+                    )
+            if _cruzar and self._provider_id:
                 try:
                     eq = await self._ctx.crm.get_equivalente(self._provider_id, nombre)
                 except Exception:  # noqa: BLE001 — nunca rompe la búsqueda
