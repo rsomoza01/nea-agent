@@ -195,3 +195,26 @@ def test_por_separado_dentro_de_una_lista_no_es_una_pregunta():
     assert [x.split()[0] for x in lista] == [
         "olmesartan", "hidroclorotiazida", "diosmina", "omeprazol", "esomeprazol",
     ], lista
+
+
+def test_el_aviso_de_presentaciones_se_pega_antes_del_cierre():
+    """HIDROCLOROTIAZIDA 12.5 mg salió con UNA opción sin decir que el catálogo tiene más
+    (provider 36, 2026-12-12)."""
+    from app.turn import _con_aviso_de_equivalencias
+
+    class _R:
+        avisos_equivalencias = [
+            "ℹ️ De HIDROCLOROTIAZIDA 12.5 MG el catálogo tiene 3 presentaciones y te muestro 1.",
+            "ℹ️ De OMEPRAZOL 20 MG el catálogo tiene 7 presentaciones y te muestro 1.",
+        ]
+
+    texto = (
+        "OMEPRAZOL 20 MG\n💊 1. OMEPRAZOL 20 MG X 8 TAB GENVEN\n   $1,70 | Bs 1.597,25\n\n"
+        "👉 Para agregar al carrito: quiero X cajas de la opción Z\n✅ LISTO"
+    )
+    salida = _con_aviso_de_equivalencias(texto, _R())
+    assert "HIDROCLOROTIAZIDA 12.5 MG el catálogo tiene 3" in salida
+    assert "OMEPRAZOL 20 MG el catálogo tiene 7" in salida
+    # el bloque de cierre sigue siendo lo último
+    assert salida.index("👉 Para agregar") > salida.index("HIDROCLOROTIAZIDA")
+    assert salida.rstrip().endswith("LISTO")

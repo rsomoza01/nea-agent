@@ -1534,6 +1534,8 @@ async def run_turn(
         # Ni «desde aquí no me deja cargarlo» ni «el equipo lo suma al procesarlo»: si de
         # verdad no se pudo agregar, se dice tal cual.
         clean = _carrito_sin_limitaciones_inventadas(clean, runtime)
+        # Y si se muestran menos presentaciones de las que el catálogo tiene, se dice.
+        clean = _con_aviso_de_equivalencias(clean, runtime)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
         clean = _sin_equivalencia_inventada(clean, runtime)
         # AGREGADO AL CARRITO + MENÚ DE ENTREGA EN EL MISMO TURNO.
@@ -6539,6 +6541,37 @@ def _respuesta_por_separado(producto: dict[str, Any]) -> str:
     )
 
 
+
+def _con_aviso_de_equivalencias(texto: str, runtime: Any) -> str:
+    """Añade «de X el catálogo tiene N presentaciones; te muestro M».
+
+    El cliente pidió cinco medicamentos y vio UNA sola opción de hidroclorotiazida sin saber
+    si era todo lo que hay (provider 36, 2026-12-12). Los avisos se acumulan por turno en
+    `runtime.avisos_equivalencias` y aquí se pegan ANTES del bloque de cierre
+    («👉 Para agregar…»), que es donde el cliente sigue leyendo.
+    """
+    avisos = [a for a in (getattr(runtime, "avisos_equivalencias", None) or []) if a]
+    if not texto or not avisos:
+        return texto
+    nuevos = []
+    for a in avisos:
+        # el nombre del fármaco, para no repetir un aviso que ya está en el texto
+        clave = a.split(" el catálogo tiene")[0].replace("ℹ️ De ", "").strip()
+        if clave and clave.lower() in texto.lower() and "presentaciones" in texto.lower():
+            continue
+        if a in texto:
+            continue
+        nuevos.append(a)
+    if not nuevos:
+        return texto
+    bloque = "\n".join(nuevos)
+    marca = "👉 Para agregar al carrito"
+    if marca in texto:
+        antes, _, despues = texto.partition(marca)
+        return f"{antes.rstrip()}\n\n{bloque}\n\n{marca}{despues}"
+    return f"{texto.rstrip()}\n\n{bloque}"
+
+
 def _con_confirmacion_carrito(texto: str, runtime: Any) -> str:
     """Antepone lo que el backstop agregó al carrito si la respuesta no lo dice.
 
@@ -8939,6 +8972,13 @@ _VERBOS_MOTIVO = re.compile(
     # acababa en «gracias» (ver `_lead_esta_cerrando`).
     r"urgencia|urgente|urgentemente|urge|prisa|de\s+antemano|antemano|"
     r"amig[oa]s?|senor|señor|senora|señora|"
+    # «USTEDES TENDRÁN SEDIVAL … AVÍSAME SI TIENEN». El sujeto y el verbo de aviso se
+    # quedaban en el término: «ustedes sedival avisame» → el catálogo devuelve SEDIVAL pero
+    # `filtrar_relevantes` lo DESCARTA (no comparte señal con 'ustedes' ni 'avisame') y el
+    # cliente lee «no tengo en el catálogo» con SEDIVAL X 30 TAB. en inventario
+    # (provider 36, 2026-12-12 12:05).
+    r"ustedes|usds?|vosotros|av[ií]same|av[ií]seme|avisen|avisar|avisas|me\s+avisas|"
+    r"me\s+avisa|me\s+avisan|me\s+confirman|me\s+confirmas|me\s+dices|me\s+dicen|"
     r"por\s+fa|por\s+fis|"
     r"estos|estas|aquellos|aquellas|esos|esas|ese|esa|eso|"
     r"por\s+favor\s+si|si\s+por\s+favor)\b",
@@ -9011,9 +9051,50 @@ def _coma_decimal(texto: str) -> str:
     return _RE_COMA_DECIMAL.sub(".", texto or "")
 
 
+def _sin_nombre_de_persona(texto: str) -> str:
+    """Quita el NOMBRE propio con el que el cliente abre el mensaje.
+
+    «Buenos días amiga María, ustedes tendrán SEDIVAL tabletas avísame si tienen Gracias» →
+    «ustedes tendrán SEDIVAL ...». Sin esto el término queda «maria sedival tabletas»: el
+    catálogo exige todos los tokens, 'maria' no está en ningún nombre y SEDIVAL X 30 TAB.
+    (que SÍ está en inventario) se responde como «no tengo en el catálogo»
+    (provider 36, 2026-12-12 12:05).
+
+    SOLO cuando el nombre va precedido de SALUDO o APELATIVO y seguido de COMA: así una lista
+    real («atamel, ibuprofeno») no pierde su primer medicamento.
+    """
+    return _RE_NOMBRE_VOCATIVO.sub("", texto or "", count=1)
+
+
+_RE_NOMBRE_VOCATIVO = re.compile(
+    r"^\s*(?i:(?:hola|buen(?:os|as)?\s+(?:d[ií]as?|tardes|noches)|buen\s+d[ií]a|saludos|epa|"
+    r"amig[oa]s?|amiguit[oa]|se[ñn]or(?:a|ita)?|do[ñn]a|don|doctor(?:a)?|licenciad[oa]|"
+    r"pan[ao]|herman[oa]|reina|mi\s+amor|cari[ñn]o|coraz[oó]n)\s*,?\s*)+"
+    r"([A-ZÁÉÍÓÚÑÜ][a-záéíóúñü]{2,20})\s*,+\s*",
+    re.UNICODE,
+)
+
+
 def _sin_motivo(texto: str) -> str:
     """Quita el vocabulario del MOTIVO (precio, cuánto cuesta, tienes...)."""
     return _VERBOS_MOTIVO.sub(" ", _coma_decimal(texto))
+
+
+def _es_palabra_del_motivo(palabra: str) -> bool:
+    """¿La palabra pertenece al vocabulario del MOTIVO (precio, cortesía, aviso...)?
+
+    EL VOCABULARIO ES UNO SOLO: `_sin_motivo` y `_extraer_termino_medicamento` tienen que
+    descartar lo mismo, o el término limpio se vuelve a ensuciar al extraerlo.
+
+    Se le pregunta al PATRÓN y no a un set derivado con `re.findall`, porque el patrón escribe
+    muchas palabras con clase de caracteres (`av[ií]same`, `aqu[ií]`, `cost[oa]`,
+    `cerrad[oa]`) y `findall` solo recupera pedazos ('av', 'i', 'same'). Esas palabras nunca
+    se filtraban: «ustedes tendrán SEDIVAL tabletas **avísame**…» dejaba el término
+    «ustedes sedival avisame», el catálogo devolvía SEDIVAL X 30 TAB. y el filtro de
+    relevancia lo DESCARTABA por no compartir señal con 'ustedes' ni 'avisame' — el cliente
+    leyó «no tengo en el catálogo» con el producto en inventario (provider 36, 2026-12-12).
+    """
+    return bool(_VERBOS_MOTIVO.fullmatch(_sin_tildes(palabra)))
 
 
 def _sin_vocativo(texto: str) -> str:
@@ -9173,6 +9254,10 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
     """
     if not texto:
         return []
+    # El nombre de la persona NO es un medicamento de la lista: sin esto la rafaga
+    # «…amiga María, ustedes tendrán SEDIVAL…» producia el trozo 'maria' y el cliente
+    # leia «No disponibles en el catalogo: MARIA».
+    texto = _sin_nombre_de_persona(texto)
     # La coma decimal no separa medicamentos: 'bisoprolol 2,5 mg' es uno solo.
     trozos = [p.strip() for p in _RE_SEP_LISTA.split(_coma_decimal(texto)) if p.strip()]
     if len(trozos) < 2:
@@ -9265,6 +9350,7 @@ def _medicamentos_por_espacios(texto: str) -> list[str]:
     """
     if not texto:
         return []
+    texto = _sin_nombre_de_persona(texto)
     t = " ".join(_sin_motivo(texto).split(" ")) if texto else texto
     trozos: list[str] = []
     for pedazo in re.split(r"\s{2,}", (t or texto).strip()):
@@ -11130,6 +11216,9 @@ def _extraer_termino_medicamento(texto: str) -> str | None:
     """
     if not texto:
         return None
+    # EL NOMBRE DE LA PERSONA no es parte del término. Va antes del lower(): la regla se
+    # apoya en la MAYÚSCULA del nombre propio.
+    texto = _sin_nombre_de_persona(texto)
     # La FRASE de indicación ('tos seca', 'dolor de cabeza') no es parte del nombre: describe
     # para qué sirve. Sin quitarla, el TÍTULO y el término arrastraban la enfermedad
     # ('BROXOL TOS SECA') y la búsqueda se degradaba de 11 productos a 3 basura.
@@ -11164,13 +11253,8 @@ def _extraer_termino_medicamento(texto: str) -> str | None:
     # Verbos de consulta, relleno y apelativos de cortesía: nunca son parte del
     # medicamento.
     verbos = set(re.findall(r"[a-záéíóúüñ]+", _VERBOS_MEDICAMENTO.pattern))
-    # EL VOCABULARIO DEL MOTIVO ES UNO SOLO. `_sin_motivo` y este extractor tienen que
-    # descartar lo mismo, o el término limpio se vuelve a ensuciar al extraerlo: «Ponte una
-    # oxitocina 20 unid intramuscular» salía como «ponte oxitocina 20 unid» (provider 36,
-    # 2026-12-11) aunque `_VERBOS_MOTIVO` ya supiera que 'ponte' y 'unid' no son fármacos.
-    verbos_motivo = set(re.findall(r"[a-záéíóúüñ]+", _VERBOS_MOTIVO.pattern))
     excluidas = (
-        _FILLER | verbos | verbos_motivo | _VIAS_ADMINISTRACION
+        _FILLER | verbos | _VIAS_ADMINISTRACION
         | _CATEGORIAS_TERAPEUTICAS | _APELATIVOS
     )
     # Unidades de dosis que SÍ son parte del término: mg, ml, mcg, gotas, etc.
@@ -11206,7 +11290,7 @@ def _extraer_termino_medicamento(texto: str) -> str | None:
             if any(c.isdigit() for c in w):
                 terminos.append(w)
             continue
-        if _sin_tildes(w) in excluidas:
+        if _sin_tildes(w) in excluidas or _es_palabra_del_motivo(w):
             continue
         if w.isdigit():
             if i + 1 < len(palabras) and palabras[i + 1] in unidades:

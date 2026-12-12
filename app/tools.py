@@ -2580,6 +2580,8 @@ class ToolRuntime:
         self._provider_id_val = provider_id or ""
         # (provider, término) → cuántas presentaciones tiene el catálogo de esa molécula.
         self._cache_equivalencias: dict[tuple[str, str], int] = {}
+        # Avisos «de X hay N presentaciones» de TODOS los medicamentos del turno.
+        self.avisos_equivalencias: list[str] = []
         # Formas de pago del tenant (markdown `paymenType` de providers/{id} en
         # Firestore). Se carga con buscar_medicamento/_info_provider; el resumen
         # del pedido lo muestra OBLIGATORIAMENTE (cada farmacia define el suyo).
@@ -4527,9 +4529,11 @@ class ToolRuntime:
             products, nombre, self._forma_del_pedido(nombre)
         )
         # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?
+        # Se acumulan en una LISTA del turno: `aviso_forma` es por búsqueda y se pisa en cada
+        # medicamento, así que en un mensaje con seis solo sobrevivía el último.
         _aviso_eq = await self._aviso_menos_opciones(nombre_pedido, list(products))
         if _aviso_eq:
-            self.aviso_forma = (self.aviso_forma + "\n" + _aviso_eq).strip()
+            self.avisos_equivalencias.append(_aviso_eq)
         if self.aviso_forma:
             # La forma pedida no está con ese nombre, pero puede estar bajo una MARCA
             # ('metronidazol óvulos' → OVUMET 500MG X 10OVU). Se suman esas
