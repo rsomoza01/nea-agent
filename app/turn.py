@@ -3314,12 +3314,8 @@ async def _tool_loop(
                             # una sustitución por principio activo.
                             titulo = med.strip().upper()
                             avisos[titulo] = _sustitucion_pa
-                        # LA VARIANTE PEDIDA NO ESTÁ («No tengo HEPAFOL B12. De HEPAFOL
-                        # tengo:»). Va con SU grupo: el aviso es de la búsqueda de este
-                        # medicamento, no del turno.
-                        _variante_grp = getattr(runtime, "aviso_variante", "") or ""
-                        if _variante_grp and not _sustitucion_pa:
-                            avisos[titulo] = _variante_grp
+                        # (El «no tengo X» del grupo lo pone `_aviso_ausente` con el término
+                        # completo; el aviso de variante es para el camino del LLM.)
                         if prods:
                             # el 3.er elemento es el nombre que escribió el cliente:
                             # `_formatear_receta` lo usa para decir «de GESLUTIN los
@@ -9950,9 +9946,13 @@ def _aviso_no_lo_tengo(term: str, ausente: str) -> str:
         return ""
     resto = " ".join(w for w in term.split() if w.lower() != ausente.lower())
     resto_util = [w for w in resto.split() if _norm_simple(w) not in _PALABRAS_DE_FORMA]
+    # EL NOMBRE COMPLETO. Decir «No tengo B12» cuando el cliente pidió «Hepafol B12» deja la
+    # frase sin sujeto: lo que no hay es la presentación HEPAFOL B12 (provider 36,
+    # 2026-12-12 20:35). Se nombra el término tal cual y, debajo, lo que sí hay.
+    _pedido_completo = _termino_sin_forma(term).strip().upper() or term.strip().upper()
     if resto_util:
-        return f"⚠️ No tengo {ausente.upper()}. De {resto.upper()} hay esto:"
-    return f"⚠️ No tengo {ausente.upper()}."
+        return f"⚠️ No tengo {_pedido_completo}. De {resto.upper()} hay esto:"
+    return f"⚠️ No tengo {_pedido_completo}."
 
 
 def _aviso_sustitucion(runtime: Any) -> str:
