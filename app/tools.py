@@ -2241,6 +2241,36 @@ def _aviso_forma(
     return f"⚠️ No tengo {droga} en {etiqueta_pedida}."
 
 
+def _solo_la_dosis_pedida(
+    productos: list[dict[str, Any]], termino: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(los de la dosis pedida, los de OTRAS dosis).
+
+    El motor del catálogo matchea por el FÁRMACO e IGNORA los números: pedir
+    «hidroclorotiazida 12.5 mg» devolvía también la de 25 mg y hasta
+    «BISOPROLOL / HIDROCLOROTIAZIDA ANTAAR HCT 2.5/6,25» — y eso se presentaba como si fuera
+    la presentación de 12.5 mg que la clienta pidió (provider 36, 2026-12-12 12:22).
+
+    Devuelve también los descartados para poder decir qué otras concentraciones hay, en vez
+    de esconderlas.
+    """
+    dosis = _extraer_dosis(termino) or ""
+    objetivo = _normalizar_dosis_pedida(dosis)
+    if not objetivo or not productos:
+        return list(productos or []), []
+    valor = objetivo.split()[0]
+    dentro: list[dict[str, Any]] = []
+    fuera: list[dict[str, Any]] = []
+    for p in productos:
+        nom = str(p.get("producto") or p.get("nombre") or p.get("title") or "")
+        nums = {n.replace(",", ".") for n in re.findall(r"\d+(?:[.,]\d+)?", nom)}
+        (dentro if valor in nums else fuera).append(p)
+    # Si no hay NINGUNO de esa dosis no se descarta nada: mejor ofrecer lo que hay.
+    if not dentro:
+        return list(productos or []), []
+    return dentro, fuera
+
+
 def _aplicar_forma(
     productos: list[dict[str, Any]],
     termino: str,
@@ -4584,6 +4614,14 @@ class ToolRuntime:
         products, self.aviso_forma = _aplicar_forma(
             products, nombre, self._forma_del_pedido(nombre)
         )
+        # La DOSIS pedida acota igual que la forma: «hidroclorotiazida 12.5 mg» no puede
+        # devolver la de 25 mg ni una combinación con bisoprolol.
+        products, _otras_dosis = _solo_la_dosis_pedida(products, nombre_pedido)
+        if _otras_dosis:
+            logger.info(
+                "buscar_medicamento: '%s' — %d de la dosis pedida, %d de otra "
+                "concentración descartados", nombre_pedido, len(products), len(_otras_dosis),
+            )
         # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?
         # Se acumulan en una LISTA del turno: `aviso_forma` es por búsqueda y se pisa en cada
         # medicamento, así que en un mensaje con seis solo sobrevivía el último.

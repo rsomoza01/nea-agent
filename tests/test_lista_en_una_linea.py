@@ -243,3 +243,23 @@ def test_no_se_dice_es_la_unica_si_hay_mas_presentaciones():
     assert "💊 1. HIDROCLOROTIAZIDA DI-EUDRIN" in salida
     assert "el catálogo tiene 3" in salida
     assert salida.count("\n") >= 3
+
+
+def test_la_dosis_pedida_acota_la_lista():
+    """«hidroclorotiazida 12.5 mg» devolvía también la de 25 mg y una combinación con
+    bisoprolol, presentadas como si fueran la presentación de 12.5 mg
+    (provider 36, 2026-12-12 12:22)."""
+    from app.tools import _solo_la_dosis_pedida
+
+    prods = [
+        {"producto": "HIDROCLOROTIAZIDA 25MG X 20TAB SPEFAR"},
+        {"producto": "HIDROCLOROTIAZIDA DI-EUDRIN 12.5MG X  30 TAB VO BIOTECH"},
+        {"producto": "BISOPROLOL / HIDROCLOROTIAZIDA ANTAAR HCT 2.5/6,25MG X30 TAB VO MCK"},
+    ]
+    dentro, fuera = _solo_la_dosis_pedida(prods, "hidroclorotiazida 12.5 mg")
+    assert [p["producto"][:22] for p in dentro] == ["HIDROCLOROTIAZIDA DI-"]
+    assert len(fuera) == 2
+    # sin dosis en el pedido, la lista no se toca
+    assert len(_solo_la_dosis_pedida(prods, "hidroclorotiazida")[0]) == 3
+    # si esa dosis no existe, NO se deja la lista vacía
+    assert len(_solo_la_dosis_pedida(prods, "hidroclorotiazida 50 mg")[0]) == 3
