@@ -6562,8 +6562,13 @@ def _respuesta_por_separado(producto: dict[str, Any]) -> str:
 # unicidad se cae: si el aviso dice que hay más, el aviso manda.
 _RE_UNICIDAD_PRESENTACION = re.compile(
     r"(?:es|ser[ií]a)\s+la\s+[úu]nica\s+(?:presentaci[óo]n|opci[óo]n|marca|versi[óo]n)"
-    r"|solo\s+(?:tengo|manejo|hay|me\s+queda)\s+(?:una|1|un)\s+(?:presentaci[óo]n|opci[óo]n|marca)"
-    r"|no\s+(?:tengo|hay|manejo)\s+otras?\s+(?:presentaciones|opciones|marcas)",
+    # «solo tengo ESTA presentación» (visto en producción 2026-12-12 16:44): el
+    # demostrativo es tan común como «una sola».
+    r"|solo\s+(?:tengo|manejo|hay|me\s+queda|viene|existe)\s+"
+    r"(?:una\s+|un\s+|1\s+|esta\s+|esa\s+|la\s+)?"
+    r"(?:presentaci[óo]n|opci[óo]n|marca|versi[óo]n)"
+    r"|no\s+(?:tengo|hay|manejo)\s+(?:otras?|m[áa]s)\s+(?:presentaciones|opciones|marcas)"
+    r"|(?:una|1)\s+sola\s+(?:presentaci[óo]n|opci[óo]n)",
     re.IGNORECASE,
 )
 
@@ -6577,8 +6582,20 @@ def _sin_unicidad_contradicha(texto: str, runtime: Any) -> str:
     drogas = set()
     for a in avisos:
         m = re.match(r"ℹ️\s+De\s+(.+?)\s+(?:en|ahora mismo|el catálogo)", a)
-        if m:
-            drogas.add(m.group(1).strip().upper())
+        if not m:
+            continue
+        completo = m.group(1).strip().upper()
+        drogas.add(completo)
+        # también el nombre SIN la dosis: «HIDROCLOROTIAZIDA 12.5 MG» → «HIDROCLOROTIAZIDA»,
+        # porque la frase del modelo suele nombrar el fármaco sin repetir la concentración.
+        sin_dosis = re.sub(
+            r"\s*\d+(?:[.,]\d+)?\s*(?:mg|mgs|g|gr|ml|mcg|ui|%)",
+            "",
+            completo.lower(),
+            flags=re.IGNORECASE,
+        ).strip().upper()
+        if sin_dosis:
+            drogas.add(sin_dosis)
     if not drogas:
         return texto
     # Se trabaja LÍNEA a línea: recomponer con `" ".join(...)` aplastaba los saltos y
@@ -6587,7 +6604,13 @@ def _sin_unicidad_contradicha(texto: str, runtime: Any) -> str:
     conservadas = []
     quitadas = 0
     for linea in lineas:
-        if _RE_UNICIDAD_PRESENTACION.search(linea) and any(d in linea.upper() for d in drogas):
+        linea_up = linea.upper()
+        # La frase de unicidad se cae si nombra el fármaco del aviso… o si no nombra ninguno
+        # (el modelo dice «en el catálogo solo tengo esta presentación:» y el medicamento
+        # está en el encabezado de la línea anterior).
+        nombra = any(d in linea_up for d in drogas)
+        sin_nombre = not any(d.split()[0] in linea_up for d in drogas if d.split())
+        if _RE_UNICIDAD_PRESENTACION.search(linea) and (nombra or sin_nombre):
             logger.info(
                 "aviso de presentaciones: quito la frase de unicidad «%s»", linea.strip()[:70]
             )
