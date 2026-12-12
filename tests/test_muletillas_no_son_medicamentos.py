@@ -66,3 +66,22 @@ def test_los_medicamentos_de_verdad_siguen_pasando():
         "omega 3",
     ):
         assert _termino_es_medicamento_plausible(termino) is True, termino
+
+
+def test_el_dinero_y_el_pedido_no_son_medicamentos():
+    """«Si pero los tres medicamentos cuánto es el MONTO TOTAL» recibió
+    «⚠️ No tengo MONTO TOTAL. No te ofrezco otro medicamento parecido…» (provider 36,
+    2026-12-12 09:08)."""
+    for termino in (
+        "monto total",
+        "total",
+        "monto",
+        "subtotal",
+        "resumen",
+        "comprobante",
+        "monto total de los tres medicamentos",
+    ):
+        assert _termino_es_medicamento_plausible(termino) is False, termino
+    # los medicamentos de verdad no se tocan
+    for termino in ("omega 3", "naproxeno 275", "prednisona 5mg", "vitamina c"):
+        assert _termino_es_medicamento_plausible(termino) is True, termino

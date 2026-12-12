@@ -559,6 +559,12 @@ _MULETILLAS_CONVERSACION = {
     "pregunte", "preguntaba", "consulta", "consultita", "duda", "dime",
     # unidades de empaque (una cantidad no es un producto)
     "caja", "cajas", "unidad", "unidades", "blister", "blisters",
+    # DINERO Y PEDIDO: «cuánto es el MONTO TOTAL» no es un medicamento. Caso real
+    # (provider 36, 2026-12-12 09:08): el cliente preguntó por el monto total de los tres
+    # medicamentos y el agente contestó «⚠️ No tengo MONTO TOTAL. No te ofrezco otro
+    # medicamento parecido para no confundirte: son cosas distintas.»
+    "monto", "total", "subtotal", "importe", "suma", "saldo", "factura", "comprobante",
+    "pago", "pagar", "pagado", "vuelto", "cambio", "pedido", "orden", "resumen",
     # preposiciones y conjunciones de una letra («a ver si», «o sea»)
     "a", "al", "y", "o", "u", "e",
     # muletillas de la frase
