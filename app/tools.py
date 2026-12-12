@@ -2669,6 +2669,8 @@ class ToolRuntime:
         # Dosis que pidió el cliente en ESTA búsqueda: el turno la usa para anteponer el
         # aviso «no tengo de 5 mg, lo tengo en 10 mg» si el modelo se lo calla.
         self.dosis_pedida_turno = ""
+        # «No tengo ANALPER FORTE. De ANALPER tengo:» — cuando se ofrece el fármaco solo.
+        self.aviso_variante = ""
         # ¿Hubo alguna búsqueda en ESTE turno? El guard de «otro fármaco» no puede dispararse
         # contra lo que se cotizó en el turno anterior.
         self.busqueda_en_turno = False
@@ -4421,6 +4423,41 @@ class ToolRuntime:
                     self.last_term = _sin_dosis
                     data = data_d
         if not products:
+            # ── PASADA POR LA CABEZA DEL TÉRMINO ────────────────────────────────────────
+            #
+            # «Analper forte» no existe en el catálogo (hay ANALPER NAX y ANALPER PLUS) y el
+            # buscador devolvía solo cosas con «FORTE» en el título: ALIVET, TERAGRIP… El
+            # cliente se quedó SIN RESPUESTA (provider 36, 2026-12-12 12:28). Con el fármaco
+            # solo («analper») sí hay productos, así que se ofrecen con el aviso de que la
+            # variante pedida no está.
+            _cabeza = (_termino_sin_forma(nombre) or nombre).split()[0] if nombre else ""
+            _cabeza_limpia = _limpiar_termino_medicamento(_cabeza) or _cabeza
+            if (
+                _cabeza_limpia
+                and len(_cabeza_limpia) >= 4
+                and _cabeza_limpia.lower() != nombre.lower()
+                and (data.get("products") or [])
+            ):
+                data_c = await self._ctx.crm.get_products(
+                    self._provider_id, q=_cabeza_limpia, limit=20
+                )
+                candidatos_c = _dedupe_por_nombre(data_c.get("products") or [])
+                encontrados = filtrar_relevantes(
+                    _cabeza_limpia, candidatos_c, permitir_typo=not es_alias
+                )
+                if encontrados:
+                    logger.info(
+                        "buscar_medicamento: '%s' sin resultados — se ofrece el fármaco solo "
+                        "('%s', %d productos)", nombre, _cabeza_limpia, len(encontrados),
+                    )
+                    products = encontrados
+                    data = data_c
+                    self.aviso_variante = (
+                        f"⚠️ No tengo {nombre.strip().upper()}. De "
+                        f"{_cabeza_limpia.strip().upper()} tengo:"
+                    )
+                    self.last_term = _cabeza_limpia
+        if not products:
             # SEGUNDA PASADA por variantes de escritura ANTES de rendirse.
             # El catálogo matchea Levenshtein ≤1; esto cubre distancia 2 y las
             # grafías alternativas ("diclofencao"→"diclofenaco",
@@ -4746,6 +4783,9 @@ class ToolRuntime:
         products, self.aviso_forma = _aplicar_forma(
             products, nombre, self._forma_del_pedido(nombre)
         )
+        # El aviso de «esa variante no está, esto es lo que hay del fármaco» va DELANTE.
+        if self.aviso_variante:
+            self.aviso_forma = (self.aviso_variante + " " + self.aviso_forma).strip()
         # La DOSIS pedida acota igual que la forma: «hidroclorotiazida 12.5 mg» no puede
         # devolver la de 25 mg ni una combinación con bisoprolol. Si la herramienta no trajo
         # la dosis, se toma la que el cliente escribió junto al fármaco.
@@ -4787,6 +4827,7 @@ class ToolRuntime:
                 )
 
         self.dosis_pedida_turno = _extraer_dosis(nombre_pedido) or ""
+        self.aviso_variante = ""
         self.busqueda_en_turno = True
 
         # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?

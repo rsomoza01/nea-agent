@@ -792,6 +792,12 @@ async def run_turn(
         _term_env = _extraer_termino_medicamento(
             _texto_cliente_sin_marcadores(user_text) or user_text or ""
         )
+        # «¿tienen delivery?» es una pregunta de SERVICIO: el término no importa, aunque el
+        # troceo saque algo con pinta de fármaco («corazon deliveri»).
+        if _pregunta_por_el_servicio_de_entrega(
+            _texto_cliente_sin_marcadores(user_text) or ""
+        ):
+            _term_env = ""
         if not _term_env or not _termino_es_medicamento_plausible(_term_env):
             _items_env = await ctx.store.cart_items(
                 conv.id, session_hours=ctx.settings.cart_session_hours
@@ -4918,7 +4924,10 @@ _DELIVERY_NUM = re.compile(r"\s*1\b")
 _PICKUP_NUM = re.compile(r"\s*2\b")
 
 _DELIVERY_PALABRAS = re.compile(
-    r"\b(delivery|delibery|deliberi|env[íi]o|envios|env[ií]os|enviar|enviarlo|enviarla|"
+    # «deliveri» es como lo escribe medio WhatsApp. Sin esta forma, «Mi corazón tiene
+    # deliveri» se trataba como consulta de medicamento y el cliente recibía «No tengo
+    # información confirmada sobre ese medicamento» (provider 36, 2026-12-12 12:28).
+    r"\b(delivery|deliveri|deliver|delibery|deliberi|env[íi]o|envios|env[ií]os|enviar|enviarlo|enviarla|"
     r"env[ií]en|envien|env[ií]enme|envienme|env[ií]ame|enviame|env[ií]an|envian|"
     r"env[ií]as|envias|env[ií]a|envia|env[ií]e|envie|mandar|mandarlo|mandarla|manden|"
     r"m[aá]ndenme|mandenme|m[aá]ndame|mandame|mandan|mandas|manda|"
@@ -4926,6 +4935,24 @@ _DELIVERY_PALABRAS = re.compile(
     r"despacho|despachar|desp[aá]chenme|motorizado)\b",
     re.IGNORECASE,
 )
+
+
+_RE_PREGUNTA_DELIVERY = re.compile(
+    r"(?:tienen|tiene|hay|hacen|hace|manejan|maneja|trabajan|ofrecen|dan)\b[^.?]{0,25}"
+    r"(?:deliver\w*|env[ií]os?|domicilio|motorizado)"
+    r"|\b(?:hacen|tienen|hay)\s+deliver\w*",
+    re.IGNORECASE,
+)
+
+
+def _pregunta_por_el_servicio_de_entrega(texto: str) -> bool:
+    """¿Pregunta si la farmacia TIENE delivery? — es una pregunta de SERVICIO, no de fármaco.
+
+    «Mi corazón tiene deliveri» (provider 36, 2026-12-12 12:28) no nombra ningún medicamento:
+    el agente buscaba «corazon deliveri» y contestaba «No tengo información confirmada sobre
+    ese medicamento». Se responde al servicio: sí hay delivery, ¿qué producto y a dónde?
+    """
+    return bool(_RE_PREGUNTA_DELIVERY.search(texto or ""))
 
 
 def _es_peticion_de_envio(texto: str) -> bool:

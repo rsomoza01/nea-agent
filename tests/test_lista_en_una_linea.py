@@ -326,3 +326,15 @@ def test_el_tope_por_medicamento_solo_con_lista_larga():
     # lista corta: se muestran todas (la regla «del mismo principio van todas» sigue viva)
     corto = _formatear_receta([("PROGESTERONA", ace[:6], "progesterona")])
     assert corto.count("💊") == 6
+
+
+def test_preguntar_por_delivery_no_es_consultar_un_medicamento():
+    """«Mi corazón tiene deliveri» se trataba como búsqueda y contestaba «No tengo información
+    confirmada sobre ese medicamento» (provider 36, 2026-12-12 12:28)."""
+    from app.turn import _es_peticion_de_envio, _pregunta_por_el_servicio_de_entrega
+
+    for texto in ("Mi corazón tiene deliveri", "tienen delivery?", "hacen envíos a domicilio"):
+        assert _es_peticion_de_envio(texto), texto
+        assert _pregunta_por_el_servicio_de_entrega(texto), texto
+    # un medicamento NO dispara el backstop de envío
+    assert not _pregunta_por_el_servicio_de_entrega("Analper forte")
