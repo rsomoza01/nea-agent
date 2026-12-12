@@ -257,7 +257,8 @@ def test_la_dosis_pedida_acota_la_lista():
         {"producto": "BISOPROLOL / HIDROCLOROTIAZIDA ANTAAR HCT 2.5/6,25MG X30 TAB VO MCK"},
     ]
     dentro, fuera = _solo_la_dosis_pedida(prods, "hidroclorotiazida 12.5 mg")
-    assert [p["producto"][:22] for p in dentro] == ["HIDROCLOROTIAZIDA DI-"]
+    assert len(dentro) == 1
+    assert dentro[0]["producto"].startswith("HIDROCLOROTIAZIDA DI-EUDRIN 12.5MG")
     assert len(fuera) == 2
     # sin dosis en el pedido, la lista no se toca
     assert len(_solo_la_dosis_pedida(prods, "hidroclorotiazida")[0]) == 3
