@@ -1120,7 +1120,19 @@ async def run_turn(
     # existiera. Aquí es OBLIGATORIO: si el texto no lo dice, se antepone.
     if farmacia and final_text:
         _aviso_var = getattr(runtime, "aviso_variante", "") or ""
-        if _aviso_var and "No tengo" not in final_text:
+        if _aviso_var and _aviso_var not in final_text:
+            # Si el modelo escribió SU propia versión («⚠️ No tengo B12. De HEPAFOL CAP hay
+            # esto:»), se tira esa línea y manda la determinista: la del cliente completo.
+            _droga_var = ""
+            if " De " in _aviso_var:
+                _droga_var = _aviso_var.split(" De ", 1)[1].split(" tengo")[0].strip()
+            if _droga_var:
+                _lineas_var = [
+                    l
+                    for l in final_text.splitlines()
+                    if not (l.strip().startswith("⚠️ No tengo") and _droga_var in l.upper())
+                ]
+                final_text = "\n".join(_lineas_var).strip()
             logger.info("backstop variante: antepongo el aviso — %s", _aviso_var)
             final_text = _aviso_var + "\n\n" + final_text
 
