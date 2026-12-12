@@ -6940,6 +6940,17 @@ def _farmaco_distinto(user_text: str, runtime: Any) -> str | None:
         # mismo. Sin esto, el guard negaba el producto ("No tengo TAPABOCAS") justo
         # después de haberlo encontrado por su otro nombre.
         return None
+    # ── SIN BÚSQUEDA EN ESTE TURNO NO HAY NADA QUE CORREGIR ──────────────────────────
+    #
+    # `last_term` y `last_products` pueden venir del TURNO ANTERIOR. Caso real (provider 36,
+    # 2026-12-12 19:26): el cliente pidió seis medicamentos (el último cotizado fue EQUALIV) y
+    # después escribió «Amlodipina 5mg»; el guard comparó 'amlodipina' con 'equaliv'
+    # (similitud 0.35) y respondió «⚠️ No tengo AMLODIPINA 5MG. No te ofrezco otro medicamento
+    # parecido…» sin haber buscado amlodipina siquiera.
+    # (Por defecto True: los dobles de prueba del guard simulan un turno que YA cotizó. El
+    # `ToolRuntime` real lo pone en False y lo enciende en la primera búsqueda del turno.)
+    if not getattr(runtime, "busqueda_en_turno", True):
+        return None
     term_buscado = str(getattr(runtime, "last_term", "") or "").strip()
     if not term_buscado or not getattr(runtime, "last_products", None):
         return None  # sin productos cotizados no hay nada que corregir

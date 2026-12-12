@@ -2669,6 +2669,9 @@ class ToolRuntime:
         # Dosis que pidió el cliente en ESTA búsqueda: el turno la usa para anteponer el
         # aviso «no tengo de 5 mg, lo tengo en 10 mg» si el modelo se lo calla.
         self.dosis_pedida_turno = ""
+        # ¿Hubo alguna búsqueda en ESTE turno? El guard de «otro fármaco» no puede dispararse
+        # contra lo que se cotizó en el turno anterior.
+        self.busqueda_en_turno = False
         # Formas de pago del tenant (markdown `paymenType` de providers/{id} en
         # Firestore). Se carga con buscar_medicamento/_info_provider; el resumen
         # del pedido lo muestra OBLIGATORIAMENTE (cada farmacia define el suyo).
@@ -4784,6 +4787,7 @@ class ToolRuntime:
                 )
 
         self.dosis_pedida_turno = _extraer_dosis(nombre_pedido) or ""
+        self.busqueda_en_turno = True
 
         # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?
         # Se acumulan en una LISTA del turno: `aviso_forma` es por búsqueda y se pisa en cada
