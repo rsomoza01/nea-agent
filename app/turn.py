@@ -11498,10 +11498,26 @@ def _formatear_receta(
         # buscar a ojo cuál era la ampolla (provider 36, 2026-12-13 20:11).
         _fam_item, _etq_item = _forma_pedida(pedido or titulo)
         _aviso_item = ""
+        _grupo_completo_forma = list(products)
         if _fam_item:
             _filtrados = _filtrar_por_forma(products, _fam_item)
             if _filtrados and len(_filtrados) < len(products):
                 products = _filtrados
+                # La forma pedida SÍ está (TAB ≡ COMPR): no se niega nada, pero si el
+                # catálogo también tiene otra presentación se informa — «ℹ️ También hay en
+                # suspensión» (provider 36, 2026-12-12 22:40).
+                _otras_formas = sorted(
+                    {
+                        e
+                        for e in (
+                            _etiqueta_de_forma(str(p.get("producto") or p.get("nombre") or ""))
+                            for p in _grupo_completo_forma
+                        )
+                        if e and e != _etq_item and e != "líquido"
+                    }
+                )
+                if _otras_formas:
+                    _aviso_item = f"ℹ️ También hay en {', '.join(_otras_formas)}."
             else:
                 _aviso_item = _aviso_forma(products, pedido or titulo, _etq_item)
         nuevos = [p for p in products if _clave_producto(p) not in ya_listados]
