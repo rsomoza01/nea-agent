@@ -1522,6 +1522,9 @@ async def run_turn(
         # El encabezado no puede prometer la concentración que el mensaje niega.
         clean = _titulo_sin_dosis_negada(clean)
         clean = _con_confirmacion_carrito(clean, runtime)
+        # Ni «desde aquí no me deja cargarlo» ni «el equipo lo suma al procesarlo»: si de
+        # verdad no se pudo agregar, se dice tal cual.
+        clean = _carrito_sin_limitaciones_inventadas(clean, runtime)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
         clean = _sin_equivalencia_inventada(clean, runtime)
         # AGREGADO AL CARRITO + MENÚ DE ENTREGA EN EL MISMO TURNO.
@@ -6806,6 +6809,65 @@ def _respuesta_no_es_ese_farmaco(cliente: str) -> str:
         "confundirte: son cosas distintas.\n"
         "¿Me confirmas el nombre tal como viene en la caja, o te paso con un auxiliar?"
     )
+
+
+
+# ── NADA DE LIMITACIONES INVENTADAS CON EL CARRITO ──────────────────────────────────
+#
+# Provider 36, 2026-12-12. El cliente pidió una caja del Omega 3 y la respuesta fue:
+#
+#     «El Omega 3,6,9 te lo dejo anotado en el pedido para que el equipo lo sume al
+#      procesarlo, porque desde aquí no me deja cargarlo al carrito.»
+#
+# No hay ninguna limitación: `agregar_al_carrito` funciona y el producto estaba en la
+# lista que el cliente acababa de ver. El modelo se inventó un impedimento y, peor, una
+# promesa que nadie va a cumplir («el equipo lo suma»). Un pedido que dice tener algo que
+# el carrito no tiene es un pedido roto.
+#
+# La regla es la que pidió el dueño: si de verdad no se pudo agregar, se dice TAL CUAL.
+_RE_LIMITACION_INVENTADA = re.compile(
+    r"(desde aqu[ií] no (?:me )?(?:deja|dejan|permite|permiten|puedo)"
+    r"|no (?:me )?(?:deja|dejan|permite|permiten) (?:cargarl[oa]|agregarl[oa]|sumarl[oa]|meterl[oa])"
+    r"|no puedo (?:cargarl[oa]|agregarl[oa]|sumarl[oa]|meterl[oa])"
+    r"|te lo(?:s)? dejo anotad[oa]s?"
+    r"|(?:lo|los|la|las) (?:dejo|dejamos) anotad[oa]s?"
+    r"|queda(?:n)? anotad[oa]s?"
+    r"|el equipo (?:lo|los|la|las) (?:suma|sumar[áa]|agrega|agregar[áa])"
+    r"|(?:lo|los|la|las) (?:sume|sumen|agregue|agreguen) al procesar"
+    r"|para que el equipo (?:lo|los|la|las) (?:sume|agregue))",
+    re.IGNORECASE,
+)
+_AVISO_CARRITO_HONESTO = "⚠️ No pude agregarlo al pedido."
+
+
+def _carrito_sin_limitaciones_inventadas(texto: str, runtime: Any) -> str:
+    """Cambia la excusa inventada por la verdad: no se pudo agregar, ¿me confirmas la opción?
+
+    Solo actúa si el texto afirma una limitación del carrito o promete que «el equipo lo
+    suma»; el resto de la respuesta se conserva.
+    """
+    if not texto:
+        return texto
+    coincidencia = _RE_LIMITACION_INVENTADA.search(texto)
+    if coincidencia is None:
+        return texto
+    tiene_opciones = bool(getattr(runtime, "last_options", None))
+    logger.warning(
+        "carrito: el modelo inventó una limitación («%s») — se dice tal cual",
+        coincidencia.group(0),
+    )
+    # Se descarta la FRASE ENTERA que contiene la excusa: recortar solo lo que casa con la
+    # expresión deja colgando «...en el pedido al procesarlo, porque cargarlo al carrito».
+    frases = re.split(r"(?<=[.!?])\s+", texto)
+    cuerpo = " ".join(
+        f.strip() for f in frases if f.strip() and not _RE_LIMITACION_INVENTADA.search(f)
+    ).strip()
+    aviso = _AVISO_CARRITO_HONESTO + (
+        " ¿Me confirmas la opción? (responde el número de la lista)"
+        if tiene_opciones
+        else " ¿Me confirmas cuál es el producto?"
+    )
+    return f"{cuerpo}\n\n{aviso}".strip() if cuerpo else aviso
 
 
 def _quitar_repregunta_tras_cierre(texto: str, ultimo_del_lead: str | None) -> str:
