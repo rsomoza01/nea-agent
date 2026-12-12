@@ -285,3 +285,44 @@ def test_la_dosis_del_cliente_sirve_aunque_la_herramienta_la_omita():
     assert _dosis_junto_al_farmaco("hidroclorotiazida", lista) == "12.5 mg"
     assert _dosis_junto_al_farmaco("omeprazol", lista) == "20 mg"
     assert _dosis_junto_al_farmaco("diosmina", lista) == ""
+
+
+def test_lista_con_vinetas_se_parte_por_vineta():
+    """«-Acetominofen / -Amlodipina / -Asaprol Tab 81mg / -Omega 3 caps /
+    -Citrato de magnesio Tab 500mg / Equaliv Tab.» se agrupó en
+    «ACETOMINOFEN AMLODIPINA TAB 81MG» (provider 36, 2026-12-12 13:37)."""
+    from app.turn import _medicamentos_enumerados, _medicamentos_por_dosis
+
+    texto = (
+        "-Acetominofen\n-Amlodipina\n-Asaprol Tab 81mg\n-Omega 3 caps\n"
+        "-Citrato de magnesio Tab 500mg\nEqualiv Tab."
+    )
+    esperado = [
+        "acetominofen", "amlodipina", "asaprol tab 81mg",
+        "omega 3 caps", "citrato magnesio tab 500mg", "equaliv",
+    ]
+    assert _medicamentos_enumerados(texto) == esperado
+    assert _medicamentos_por_dosis(texto) == esperado
+
+
+def test_el_tope_por_medicamento_solo_con_lista_larga():
+    """Doce presentaciones de acetaminofén en una respuesta de seis medicamentos se leen como
+    un catálogo: se muestran 4 y se ofrece el resto."""
+    from app.turn import _formatear_receta
+
+    ace = [
+        {"producto": f"ACETAMINOFEN {i}00MG X 10COMP", "precio": 0.5 + i / 10}
+        for i in range(1, 13)
+    ]
+    grupos = [
+        ("ACETAMINOFEN", ace, "acetaminofen"),
+        ("OMEGA 3", [{"producto": "OMEGA 3 X 60CAPS", "precio": 16.1}], "omega 3"),
+        ("EQUALIV", [{"producto": "EQUALIV X 30 TAB.", "precio": 9.4}], "equaliv"),
+    ]
+    texto = _formatear_receta(grupos)
+    assert texto.count("💊") == 6          # 4 de acetaminofén + omega + equaliv
+    assert "8 presentaciones más" in texto
+
+    # lista corta: se muestran todas (la regla «del mismo principio van todas» sigue viva)
+    corto = _formatear_receta([("PROGESTERONA", ace[:6], "progesterona")])
+    assert corto.count("💊") == 6

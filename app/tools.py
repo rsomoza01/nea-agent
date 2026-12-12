@@ -612,6 +612,17 @@ _RELLENO_DOSIS: frozenset[str] = frozenset(
 )
 
 
+def _dosis_valor(dosis: str) -> float:
+    """El número de «12.5 mg» → 12.5 (0.0 si no hay)."""
+    m = re.search(r"(\d+(?:[.,]\d+)?)", dosis or "")
+    if not m:
+        return 0.0
+    try:
+        return float(m.group(1).replace(",", "."))
+    except ValueError:
+        return 0.0
+
+
 def _normalizar_dosis_pedida(dosis: str) -> str:
     """«12.5MG» → «12.5 mg»: la MISMA clave que usa el CRM (`${dosisValor} ${dosisUnidad}`)."""
     m = re.search(r"(\d+(?:[.,]\d+)?)\s*(mgs?|gr|g|ml|mcg|ui|%)", (dosis or "").lower())
@@ -3533,11 +3544,24 @@ class ToolRuntime:
                 f"presentaciones y te muestro {len(mostrados)}. Dime si quieres ver las demás."
             )
         # 2) OTRAS CONCENTRACIONES: no son lo que pidió, pero existen y él decide.
-        otras = sorted(
-            (d for d in por_dosis if d and d != dosis_ped and d != "sin dosis"),
-            key=lambda d: por_dosis[d],
-            reverse=True,
-        )
+        #
+        # CON FILTRO DE PLAUSIBILIDAD. El enriquecimiento a veces cuelga del fármaco la dosis
+        # del SEGUNDO componente de una combinación (AMLODIPINA 5MG/VALSARTAN 160MG queda como
+        # «amlodipina, 160 mg») y el aviso decía «de AMLODIPINA 5 MG también hay en 160 MG,
+        # 80 MG» (provider 36, 2026-12-12 13:38). Una concentración 16 veces mayor que la
+        # pedida no es una presentación del mismo medicamento: se calla.
+        _valor_pedido = _dosis_valor(dosis_ped)
+        otras = [
+            d
+            for d in por_dosis
+            if d and d != dosis_ped and d != "sin dosis"
+            and (
+                not _valor_pedido
+                or not _dosis_valor(d)
+                or 0.2 * _valor_pedido <= _dosis_valor(d) <= 3 * _valor_pedido
+            )
+        ]
+        otras = sorted(otras, key=lambda d: por_dosis[d], reverse=True)
         if otras and dosis_ped:
             logger.info(
                 "buscar_medicamento: '%s' — el catálogo solo tiene %s en otra dosis (%s)",

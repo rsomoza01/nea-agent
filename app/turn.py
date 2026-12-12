@@ -9268,6 +9268,14 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
     """
     if not texto or len(texto) < 40:
         return []
+    # LISTA CON VIÑETAS: cada viñeta es un medicamento y NADA se agrupa por dosis.
+    # Sin esto, «-Asaprol Tab 81mg» aportaba su dosis al grupo anterior y salían títulos
+    # imposibles: «ACETOMINOFEN AMLODIPINA TAB 81MG», «OMEGA 3 CAPS CITRATO MAGNESIO TAB»
+    # (provider 36, 2026-12-12 13:37).
+    if re.search(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S", texto):
+        out_vinetas = _medicamentos_enumerados(texto)
+        if len(out_vinetas) >= 2:
+            return out_vinetas
     trozos: list[str] = []
     ultimo = 0
     for m in _RE_CORTE_ITEM.finditer(texto):
@@ -9340,7 +9348,34 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
     # leia «No disponibles en el catalogo: MARIA».
     texto = _sin_nombre_de_persona(texto)
     # La coma decimal no separa medicamentos: 'bisoprolol 2,5 mg' es uno solo.
-    trozos = [p.strip() for p in _RE_SEP_LISTA.split(_coma_decimal(texto)) if p.strip()]
+    limpio_txt = _coma_decimal(texto)
+    # ── LISTA CON VIÑETAS ────────────────────────────────────────────────────────────────
+    #
+    # Una viñeta por línea ES la lista (WhatsApp):
+    #     -Acetominofen
+    #     -Amlodipina
+    #     -Asaprol Tab 81mg
+    #     -Omega 3 caps
+    #     -Citrato de magnesio Tab 500mg
+    #     Equaliv Tab.
+    # Sin esto el separador solo miraba comas y conjunciones, la lista entera caía en UN
+    # término y el agente contestaba «ACETOMINOFEN AMLODIPINA TAB 81MG» (provider 36,
+    # 2026-12-12 13:37).
+    if re.search(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S", limpio_txt):
+        trozos = [
+            p.strip()
+            for p in re.split(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*", limpio_txt)
+            if p.strip()
+        ]
+        # cada trozo puede traer varias líneas sin viñeta: se separan también
+        trozos = [
+            t.strip()
+            for bruto in trozos
+            for t in re.split(r"\n+", bruto)
+            if t.strip()
+        ]
+    else:
+        trozos = [p.strip() for p in _RE_SEP_LISTA.split(limpio_txt) if p.strip()]
     if len(trozos) < 2:
         return []
     out: list[str] = []
@@ -11159,6 +11194,10 @@ def _clave_producto(p: dict[str, Any]) -> str:
     return str(p.get("producto") or p.get("title") or "").strip().upper()
 
 
+# Cuántas opciones se muestran por medicamento antes de ofrecer el resto.
+MAX_OPCIONES_POR_MEDICAMENTO = 4
+
+
 def _formatear_receta(
     # admite (titulo, productos) y (titulo, productos, nombre_pedido)
     grupos: list[tuple[str, list[dict[str, Any]]]]
@@ -11212,6 +11251,15 @@ def _formatear_receta(
     # aportan nada nuevo se resumen en una línea al final.
     ya_listados: set[str] = set()
     repetidos: list[str] = []
+    # El tope por medicamento se aplica SOLO cuando la respuesta completa se vuelve un
+    # catálogo (más de 8 productos distintos). Con una lista corta se muestran todos: la
+    # regla «del mismo principio activo van todas» sigue viva.
+    _total_distintos = len(
+        {_clave_producto(p) for _, prods, *_ in grupos for p in (prods or [])}
+    )
+    _tope_por_grupo = (
+        MAX_OPCIONES_POR_MEDICAMENTO if _total_distintos > 8 else None
+    )
     for grupo in grupos:
         # Los grupos llevan (titulo, productos) y, cuando se sabe, el NOMBRE QUE PIDIÓ
         # el cliente. El título puede haber pasado a la marca real (`_titulo_por_marcas`),
@@ -11246,6 +11294,14 @@ def _formatear_receta(
                 p.get("precio") if isinstance(p.get("precio"), (int, float)) else 0
             ),
         )
+        # TOPE DE OPCIONES POR MEDICAMENTO. Doce presentaciones de acetaminofén en una sola
+        # respuesta se leen como un catálogo, no como una respuesta: el cliente pidió seis
+        # medicamentos y recibió 14 líneas de detalle (provider 36, 2026-12-12 13:37).
+        # Las más económicas primero y el resto se OFRECE, no se esconde.
+        _sobran = 0
+        if _tope_por_grupo and len(ordenados) > _tope_por_grupo:
+            _sobran = len(ordenados) - _tope_por_grupo
+            ordenados = ordenados[:_tope_por_grupo]
         lineas.append(titulo.strip().upper())
         # El aviso va pegado a su medicamento: el cliente acaba de leer el nombre y
         # necesita saber que el envase que pidió no está, ANTES de la lista.
@@ -11262,6 +11318,12 @@ def _formatear_receta(
             bs_s = f"Bs {_fmt_ve(bs)}" if isinstance(bs, (int, float)) else "Bs —"
             lineas.append(f"💊 {n}. {nombre}")
             lineas.append(f"   {usd_s}  |  {bs_s}")
+        if _sobran:
+            lineas.append(
+                f"   (+{_sobran} "
+                + ("presentaciones" if _sobran > 1 else "presentación")
+                + " más; dime si quieres verlas)"
+            )
         lineas.append("")
     # Los nombres que resolvieron a lo ya listado. Se dice lo que pasó, sin afirmar que
     # sean el mismo fármaco (puede ser la misma familia): lo que se repite es la lista.
