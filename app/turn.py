@@ -9961,7 +9961,8 @@ def _aviso_no_lo_tengo(term: str, ausente: str) -> str:
         _termino_sin_forma(term).strip().upper() or term.strip().upper()
     )
     if resto_util:
-        return f"⚠️ No tengo {_nombrado}. De {resto.upper()} hay esto:"
+        # «De HEPAFOL CAP hay esto» → la forma no va en el nombre del medicamento.
+        return f"⚠️ No tengo {_nombrado}. De {' '.join(resto_util).upper()} hay esto:"
     return f"⚠️ No tengo {_nombrado}."
 
 
