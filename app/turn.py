@@ -6951,6 +6951,25 @@ def _farmaco_distinto(user_text: str, runtime: Any) -> str | None:
     # `ToolRuntime` real lo pone en False y lo enciende en la primera búsqueda del turno.)
     if not getattr(runtime, "busqueda_en_turno", True):
         return None
+    # ── SI SU PROPIO TÉRMINO SE BUSCÓ Y TRAJO PRODUCTOS, NO HAY NADA QUE CORREGIR ─────
+    #
+    # Con varios medicamentos en el turno, `last_term` es el ÚLTIMO buscado (aquí 'equaliv') y
+    # comparar contra él disparaba el «no tengo AMLODIPINA» aunque amlodipina se hubiera
+    # buscado y tuviera resultados. El guard es para el caso de que se cotizara OTRA COSA; si
+    # lo que el cliente pidió está en el cache del turno con productos, está atendido.
+    _clave_cliente = _clave_busqueda(
+        _extraer_termino_medicamento(
+            _texto_cliente_sin_marcadores(user_text) or user_text or ""
+        )
+        or ""
+    )
+    _previas = getattr(runtime, "busquedas_previas", None) or {}
+    if _clave_cliente and _clave_cliente in _previas and (_previas[_clave_cliente][0] or []):
+        logger.info(
+            "otro fármaco: '%s' se buscó en este turno y trajo %d producto(s) — no se niega",
+            _clave_cliente, len(_previas[_clave_cliente][0]),
+        )
+        return None
     term_buscado = str(getattr(runtime, "last_term", "") or "").strip()
     if not term_buscado or not getattr(runtime, "last_products", None):
         return None  # sin productos cotizados no hay nada que corregir
