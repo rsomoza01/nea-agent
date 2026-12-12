@@ -2809,6 +2809,16 @@ async def _tool_loop(
                                 len(por_espacios), por_espacios[:6],
                             )
                             medicamentos = por_espacios
+                    if len(medicamentos) < 2:
+                        # LISTA EN UNA SOLA LÍNEA sin comas: cada ítem acaba en su dosis o
+                        # en su forma («… de 16mgr», «… en ampolla endovenoso»).
+                        por_dosis = _medicamentos_por_dosis(contenido_cliente)
+                        if len(por_dosis) >= 2:
+                            logger.info(
+                                "backstop lista (una línea, por dosis): %d medicamento(s) — %s",
+                                len(por_dosis), por_dosis[:8],
+                            )
+                            medicamentos = por_dosis
                     if not medicamentos:
                         # CADA LÍNEA SE PASA POR `_sin_motivo` ANTES DE PARSEAR. Sin esto el
                         # verbo del motivo queda PEGADO al nombre y llega al cliente como si
@@ -8774,6 +8784,68 @@ def _sin_vocativo(texto: str) -> str:
         )
     )
     return resto if tiene_verbo else texto
+
+
+# Corte de una lista escrita en UNA línea sin comas: cada ítem TERMINA en su dosis o en su
+# forma («ampolla», «tableta»), así que se corta DESPUÉS de esas marcas.
+_RE_CORTE_ITEM = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*(?:mg|mgr|mgs|gr|g|ml|cc|ui|%)\b"
+    r"|\b(?:ampollas?|tabletas?|comprimidos?|capsulas?|jarabes?|cremas?|gotas?|"
+    r"supositorios?|ovulos?|sobres?)\b"
+    r"(?:\s+(?:endovenos[oa]s?|intravenos[oa]s?|intramuscular(?:es)?|oral(?:es)?|"
+    r"i\.?\s?m\.?|i\.?\s?v\.?))?",
+    re.IGNORECASE,
+)
+
+
+def _medicamentos_por_dosis(texto: str) -> list[str]:
+    """Medicamentos de una lista escrita en UNA línea, sin comas ni saltos de línea.
+
+    Caso real (provider 36, 2026-12-12 20:11). El cliente mandó OCHO medicamentos de una vez:
+
+        "Buen Día por favor precio d Cardesartan de 16mgr Epironolactona de 25mgr complejo B
+         En ampolla endovenoso d 10cc Ácido Fólico en ampolla vitamina c en ampolla
+         Tiocolchicosido en ampolla endovenoso Ketoprofeno en ampolla endovenoso y
+         dexametasona en ampolla endovenoso"
+
+    y el agente contestó SOLO por la dexametasona: los separadores de lista (comas, «y»,
+    dobles espacios) no ven esta forma de escribir, así que todo el mensaje era UN ítem y el
+    único corte lo dio el «y» final.
+    """
+    if not texto or len(texto) < 40:
+        return []
+    trozos: list[str] = []
+    ultimo = 0
+    for m in _RE_CORTE_ITEM.finditer(texto):
+        trozo = texto[ultimo : m.end()].strip(" ,.;:-")
+        if trozo:
+            trozos.append(trozo)
+        ultimo = m.end()
+    resto = texto[ultimo:].strip(" ,.;:-")
+    if resto:
+        trozos.append(resto)
+    if len(trozos) < 2:
+        return []
+    # «complejo B»: el troceo se come la «B» por ser una letra suelta.
+    _hay_complejo_b = bool(re.search(r"complejo\s+b\b", texto, re.IGNORECASE))
+    out: list[str] = []
+    for trozo in trozos:
+        limpio = " ".join(_sin_motivo(trozo).split())
+        # Un trozo que es SOLO un volumen/dosis («d 10cc») es la cola del ítem anterior, no
+        # un medicamento: el «10cc» del complejo B acababa en la lista como producto.
+        if re.fullmatch(r"d?\s*\d+(?:[.,]\d+)?\s*(?:cc|ml|mg|mgr|g)\s*", limpio, re.IGNORECASE):
+            continue
+        de = _parsear_medicamentos_receta(limpio)
+        if not de:
+            cand = _limpiar_termino_medicamento(limpio) or limpio
+            cand = _extraer_termino_medicamento(cand) or cand
+            de = [cand] if cand and _termino_es_medicamento_plausible(cand) else []
+        for x in de:
+            if _hay_complejo_b and "complejo" in x.strip().lower():
+                x = "complejo b"
+            if x and x not in out:
+                out.append(x)
+    return out
 
 
 def _medicamentos_enumerados(texto: str) -> list[str]:

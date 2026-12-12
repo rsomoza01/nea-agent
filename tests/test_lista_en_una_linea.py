@@ -1,0 +1,71 @@
+"""Ocho medicamentos en una línea sin comas: hay que verlos todos.
+
+Caso real (provider 36, 2026-12-12 20:11). El cliente escribió de una sola vez:
+
+    "Buen Día por favor precio d Cardesartan de 16mgr Epironolactona de 25mgr complejo B
+     En ampolla endovenoso d 10cc Ácido Fólico en ampolla vitamina c en ampolla
+     Tiocolchicosido en ampolla endovenoso Ketoprofeno en ampolla endovenoso y
+     dexametasona en ampolla endovenoso"
+
+y el agente contestó SOLO por la dexametasona — y encima con un aviso contradictorio:
+
+    DEXAMETASONA
+    ⚠️ No tengo DEXAMETASONA en inyectable. Lo tengo en: tabletas.
+    💊 1. DEXAMETASONA 8MG/2ML I.M/I.V  DROTAFARMA   ← inyectable, en la lista
+    💊 2. DEXAMETASONA 4MG X 10 TAB PORTUGAL
+
+Dos fallos:
+  · los separadores de lista (comas, «y», dobles espacios) no ven esta forma de escribir, así
+    que todo el mensaje era UN ítem y el único corte lo dio el «y» final;
+  · `_etiqueta_de_forma` no reconocía «8MG/2ML I.M/I.V» como inyectable (solo miraba
+    ampolla/inyectable/vial), así que el filtro por forma dejaba las tabletas y el aviso
+    negaba la forma que sí estaba.
+"""
+
+from app.tools import _etiqueta_de_forma, _filtrar_por_forma
+from app.turn import _medicamentos_por_dosis
+
+TEXTO = (
+    "Buen Día por favor precio d Cardesartan de 16mgr Epironolactona de 25mgr complejo B "
+    "En ampolla endovenoso d 10cc Ácido Fólico en ampolla vitamina c en ampolla "
+    "Tiocolchicosido en ampolla endovenoso Ketoprofeno en ampolla endovenoso y "
+    "dexametasona en ampolla endovenoso"
+)
+
+
+def test_los_ocho_medicamentos_de_la_lista():
+    lista = _medicamentos_por_dosis(TEXTO)
+    assert len(lista) == 8, lista
+    assert lista[0].startswith("cardesartan")
+    assert lista[1].startswith("epironolactona")
+    assert lista[2] == "complejo b"
+    assert "acido folico" in lista
+    assert "vitamina c" in lista
+    assert any(x.startswith("tiocolchicosido") for x in lista)
+    assert any(x.startswith("ketoprofeno") for x in lista)
+    assert any(x.startswith("dexametasona") for x in lista)
+    # el volumen del complejo B no es un medicamento
+    assert "10cc" not in lista
+
+
+def test_un_solo_medicamento_no_se_parte():
+    assert _medicamentos_por_dosis(
+        "precio de cefadroxilo 500 mg en tabletas por favor"
+    ) == ["cefadroxilo 500 mg"]
+
+
+def test_la_via_delata_el_inyectable():
+    assert _etiqueta_de_forma("DEXAMETASONA 8MG/2ML I.M/I.V  DROTAFARMA") == "inyectable"
+    assert _etiqueta_de_forma("DEXAMETASONA 4MG X 10 TAB PORTUGAL") == "tabletas"
+    assert _etiqueta_de_forma("ACIDO FOLICO 10MG/2ML AMP IM/IV") == "inyectable"
+
+
+def test_con_inyectable_en_la_lista_no_se_niega_la_forma():
+    productos = [
+        {"producto": "DEXAMETASONA 8MG/2ML I.M/I.V  DROTAFARMA", "precio": 0.4},
+        {"producto": "DEXAMETASONA 4MG X 10 TAB PORTUGAL", "precio": 1.13},
+    ]
+    solo_inyectables = _filtrar_por_forma(productos, "inyectable")
+    assert [p["producto"] for p in solo_inyectables] == [
+        "DEXAMETASONA 8MG/2ML I.M/I.V  DROTAFARMA"
+    ]

@@ -2029,7 +2029,16 @@ def _etiqueta_de_forma(titulo: str) -> str | None:
         (r"\bgel\b", "gel"),
         # 'SOL BUCAL' es solución bucal, no el cajón genérico 'líquido'.
         (r"(?:^|[^a-z])(?:sol\s*)?bucal(?:es)?\b", "solución bucal"),
-        (r"\b(ampolla|ampollas|inyectable|vial)\b|(?:^|[^a-z])amp[s]?\b", "inyectable"),
+        # INYECTABLE. Además de «ampolla/inyectable/vial», la VÍA lo delata: una ruta
+        # (I.M/I.V, endovenoso, intramuscular) solo tiene sentido en un inyectable.
+        # Sin esto, «DEXAMETASONA 8MG/2ML I.M/I.V» no se reconocía como inyectable, el
+        # filtro por forma dejaba también las TABLETAS y el agente avisaba «no tengo
+        # dexametasona en inyectable. Lo tengo en: tabletas» ¡con la ampolla en la lista!
+        # (provider 36, 2026-12-11 20:12).
+        (r"\b(ampolla|ampollas|inyectable|vial|iny)\b|(?:^|[^a-z])amp[s]?\b"
+         r"|\bi\.?\s?m\.?\b|\bi\.?\s?v\.?\b|\bim\s*/\s*iv\b"
+         r"|\be\.?\s?v\.?\b|\bendovenos[oa]s?\b|\bintravenos[oa]s?\b"
+         r"|\bintramuscular(?:es)?\b|sol\s*\.?\s*iny", "inyectable"),
         # ÓVULOS ≠ SUPOSITORIOS: antes los dos devolvían "supositorios" y la etiqueta
         # mentía. Sin `\b` a la izquierda porque la abreviatura va pegada al envase
         # ('X 10OVU', 'X 10OVULOS'); se exige que no la preceda una LETRA.
