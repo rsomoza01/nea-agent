@@ -4452,8 +4452,10 @@ class ToolRuntime:
                     )
                     products = encontrados
                     data = data_c
+                    # El aviso nombra lo que PIDIÓ el cliente («ANALPER FORTE»), no lo que
+                    # quedó del término tras el troceo («FORTE»).
                     self.aviso_variante = (
-                        f"⚠️ No tengo {nombre.strip().upper()}. De "
+                        f"⚠️ No tengo {nombre_pedido.strip().upper()}. De "
                         f"{_cabeza_limpia.strip().upper()} tengo:"
                     )
                     self.last_term = _cabeza_limpia
