@@ -4297,21 +4297,7 @@ class ToolRuntime:
             #
             # Caso real (provider 36, 2026-12-11): «Amoxicilina con ácido clavulánico» listaba
             # CLAVUTRIM ($7) y CALOX ($20) pero no FULGRAM ($40), que también está.
-            # También cuando el buscador por TEXTO se dejó presentaciones: si el catálogo
-            # tiene más de las que devolvió, el cruce por principio las trae. Caso real
-            # (provider 36, 2026-12-12): «hidroclorotiazida 12.5 mg» mostraba UNA de las DOS
-            # que hay (DI-EUDRIN y GENVEN).
-            _cruzar = len(_farmacos_pedido) >= 2
-            if not _cruzar and self._provider_id and nombre:
-                _info_prev = await self._info_equivalencias(nombre)
-                _cruzar = int(_info_prev.get("total") or 0) > len(products)
-                if _cruzar:
-                    logger.info(
-                        "buscar_medicamento: '%s' — el texto devolvió %d y el catálogo tiene "
-                        "%s; se cruza por principio activo",
-                        nombre, len(products), _info_prev.get("total"),
-                    )
-            if _cruzar and self._provider_id:
+            if len(_farmacos_pedido) >= 2 and self._provider_id:
                 try:
                     eq = await self._ctx.crm.get_equivalente(self._provider_id, nombre)
                 except Exception:  # noqa: BLE001 — nunca rompe la búsqueda
@@ -4651,6 +4637,45 @@ class ToolRuntime:
                 ),
                 "busqueda": nombre,
             }
+        # ── EL BUSCADOR POR TEXTO SE DEJÓ PRESENTACIONES ────────────────────────────────
+        #
+        # El motor busca por título; si dos marcas del mismo fármaco y la misma dosis no se
+        # parecen en el texto, solo devuelve una. Caso real (provider 36, 2026-12-12):
+        # «hidroclorotiazida 12.5 mg» mostraba DI-EUDRIN ($6,00) y se callaba GENVEN ($6,90),
+        # que también está. El cruce por principio activo (registro oficial + dosis) sí las
+        # conoce, así que se consulta SIEMPRE que el catálogo tenga más de las mostradas.
+        if products and self._provider_id and nombre:
+            _info_eq = await self._info_equivalencias(nombre)
+            _total_cat = int(_info_eq.get("total") or 0)
+            if _total_cat > len(products):
+                _oficiales = self._normalizar_equivalentes({"alternativas": _info_eq.get("alternativas") or []})
+                _tokens_term = [_normalizar_tildes(t) for t in tokens_farmaco(nombre)]
+                _oficiales = [
+                    x for x in _oficiales
+                    if all(
+                        t in _normalizar_tildes(" ".join(x.get("principiosActivos") or []).lower())
+                        for t in _tokens_term
+                    )
+                ]
+                _ya = {
+                    _normalizar_tildes(str(x.get("producto") or "").lower())
+                    for x in products
+                }
+                _nuevos = [
+                    x for x in _oficiales
+                    if _normalizar_tildes(str(x.get("producto") or "").lower()) not in _ya
+                ]
+                if _nuevos:
+                    logger.info(
+                        "buscar_medicamento: '%s' — el texto devolvió %d de %d del catálogo; "
+                        "se añaden %d por cruce de principio activo: %s",
+                        nombre, len(products), _total_cat, len(_nuevos),
+                        [str(x.get("producto"))[:40] for x in _nuevos],
+                    )
+                    products = _dedupe_por_presentacion(
+                        _dedupe_por_nombre(list(products) + _nuevos)
+                    )
+
         # ACOTAR A LA FORMA QUE PIDIÓ (suspensión, tabletas, gotas, crema…). Va aquí, en
         # el punto único de la búsqueda, para que TODOS los caminos lo hereden: el LLM
         # cuando redacta la lista y los backstops cuando la sustituyen.
