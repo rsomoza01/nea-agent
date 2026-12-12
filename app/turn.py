@@ -6634,6 +6634,20 @@ def _con_aviso_de_equivalencias(texto: str, runtime: Any) -> str:
     avisos = [a for a in (getattr(runtime, "avisos_equivalencias", None) or []) if a]
     if not texto or not avisos:
         return texto
+    # La misma nota llega dos veces si el turno buscó «CITRATO DE MAGNESIO 500 MG» y
+    # «CITRATO MAGNESIO 500MG»: se compara sin dosis ni tildes.
+    _vistos: set[str] = set()
+    _unicos: list[str] = []
+    for a in avisos:
+        _clave_n = _normalizar_tildes(
+            re.sub(r"[\d.,]+\s*(?:mg|mgs|g|gr|ml|mcg|ui|%)", "", a.lower())
+        )
+        _clave_n = re.sub(r"\s+", " ", _clave_n).strip()
+        if _clave_n in _vistos:
+            continue
+        _vistos.add(_clave_n)
+        _unicos.append(a)
+    avisos = _unicos
     nuevos = []
     for a in avisos:
         # el nombre del fármaco, para no repetir un aviso que ya está en el texto

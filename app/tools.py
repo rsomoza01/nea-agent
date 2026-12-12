@@ -3551,10 +3551,18 @@ class ToolRuntime:
         # 80 MG» (provider 36, 2026-12-12 13:38). Una concentración 16 veces mayor que la
         # pedida no es una presentación del mismo medicamento: se calla.
         _valor_pedido = _dosis_valor(dosis_ped)
+        _unidad_ped = (dosis_ped.split() or ["", ""])[-1]
+
+        def _misma_unidad(d: str) -> bool:
+            partes = d.split()
+            return bool(partes) and partes[-1] == _unidad_ped
+
         otras = [
             d
             for d in por_dosis
             if d and d != dosis_ped and d != "sin dosis"
+            # «240 ML» no es otra concentración de una cápsula: es otro envase.
+            and _misma_unidad(d)
             and (
                 not _valor_pedido
                 or not _dosis_valor(d)
