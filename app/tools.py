@@ -558,7 +558,7 @@ _MULETILLAS_CONVERSACION = {
     "amiga", "amigo", "senor", "senora", "porfa", "favor", "solo", "solamente",
     "pregunte", "preguntaba", "consulta", "consultita", "duda", "dime",
     # unidades de empaque (una cantidad no es un producto)
-    "caja", "cajas", "unidad", "unidades", "blister", "blisters",
+    "caja", "cajas", "unidad", "unidades", "blister", "blisters", "blíster", "blísters",
     # DINERO Y PEDIDO: «cuánto es el MONTO TOTAL» no es un medicamento. Caso real
     # (provider 36, 2026-12-12 09:08): el cliente preguntó por el monto total de los tres
     # medicamentos y el agente contestó «⚠️ No tengo MONTO TOTAL. No te ofrezco otro
@@ -1900,6 +1900,11 @@ _FORMA_CANONICA: dict[str, str] = {
     "gragea": "tabletas", "grageas": "tabletas",
     "capsula": "cápsulas", "cápsula": "cápsulas", "capsulas": "cápsulas",
     "cápsulas": "cápsulas", "cap": "cápsulas", "caps": "cápsulas",
+    # BLÍSTER es el empaque de los SÓLIDOS (tabletas o cápsulas), no otra forma. Sin esto el
+    # agente no reconocía la forma pedida y el cliente que pedía «blíster de Omega 3» tenía
+    # que repetirlo TRES veces (provider 36, 2026-12-12) sin que nadie le ofreciera cerrar
+    # con las cápsulas del catálogo.
+    "blister": "blíster", "blíster": "blíster", "blisters": "blíster", "blísters": "blíster",
     # polvos
     "polvo": "polvo", "granulado": "polvo", "granulados": "polvo",
     "granulada": "polvo", "sobre": "polvo", "sobres": "polvo", "sachet": "polvo",
@@ -1951,7 +1956,7 @@ _FAMILIA_DE_FORMA: dict[str, str] = {
     # 2026-12-13). Antes eran familias distintas y al pedir «en tabletas» se avisaba de que no
     # había tabletas aunque hubiera cápsulas del mismo fármaco. La AMPOLLA sí es otra cosa:
     # «inyectable» sigue siendo familia aparte.
-    "tabletas": "solido", "cápsulas": "solido",
+    "tabletas": "solido", "cápsulas": "solido", "blíster": "solido",
     "polvo": "polvo",
     "crema": "topica", "ungüento": "topica", "gel": "topica", "loción": "topica",
     "inyectable": "inyectable",
@@ -2158,7 +2163,14 @@ def _aviso_forma(
     # 'líquido' es el cajón de los títulos rotos: no se anuncia como presentación.
     otras = sorted({e for e in etiquetas if e and e != "líquido" and e != etiqueta_pedida})
     if otras:
-        return f"⚠️ No tengo {droga} en {etiqueta_pedida}. Lo tengo en: {', '.join(otras)}."
+        # LA PREGUNTA ES PARTE DEL AVISO. El cliente pidió «blíster de Omega 3» TRES veces
+        # (provider 36, 2026-12-12) y cada vez recibió «no manejamos el blíster, pero esto es
+        # lo mismo en cápsulas» SIN que nadie le preguntara si le sirve: el turno siguiente
+        # volvía a empezar de cero. Ahora el aviso cierra la decisión.
+        return (
+            f"⚠️ No tengo {droga} en {etiqueta_pedida}. Lo tengo en: {', '.join(otras)}. "
+            f"¿Te sirve en {otras[0]}?"
+        )
     return f"⚠️ No tengo {droga} en {etiqueta_pedida}."
 
 

@@ -152,3 +152,21 @@ def test_la_apertura_de_tres_medicamentos_se_detecta():
     assert lista[0] == "prednisona"
     assert "omega" in lista
     assert "naproxeno" in lista
+
+
+# ── «blíster» es el empaque de los sólidos, no otra forma ──────────────────────────
+def test_blister_no_es_una_forma_que_falte():
+    """El cliente pidió «blíster de Omega 3» TRES veces y el agente repetía «no manejamos el
+    blíster» sin ofrecer cerrar con las cápsulas del catálogo (provider 36, 2026-12-12)."""
+    from app.tools import _aviso_forma, _etiqueta_de_forma, _forma_pedida, _termino_sin_forma
+
+    capsulas = [{"producto": "OMEGA 3,6,9 1000  MG X 60CAPS HERBAPLANT", "precio": 16.1}]
+
+    familia, etiqueta = _forma_pedida("omega 3 blister")
+    assert familia == "solido"
+    assert etiqueta == "blíster"
+    # el catálogo tiene cápsulas → misma familia → NO hay nada que avisar
+    assert _aviso_forma(capsulas, "omega 3 blister", etiqueta) == ""
+    # y la palabra no queda pegada al nombre del medicamento
+    assert _termino_sin_forma("omega 3 blister") == "omega 3"
+    assert _etiqueta_de_forma("OMEGA 3,6,9 1000  MG X 60CAPS HERBAPLANT") == "cápsulas"

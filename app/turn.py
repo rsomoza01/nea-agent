@@ -1758,6 +1758,40 @@ async def _fetch_context(
     return None
 
 
+async def _bloque_total_del_carrito(ctx: AppContext, runtime: Any) -> str:
+    """Lo que YA va en el pedido y su total, para acompañar un aviso.
+
+    Sin esto, al cliente que pregunta «cuánto es el monto total» se le contestaba solo el
+    recordatorio de lo que falta, sin el número que pidió (provider 36, 2026-12-12).
+    """
+    try:
+        items = await ctx.store.cart_items(
+            runtime._conv.id, session_hours=ctx.settings.cart_session_hours
+        )
+    except Exception:  # noqa: BLE001
+        return ""
+    if not items:
+        return ""
+    lineas = ["🛒 *En el pedido:*"]
+    total_usd = total_bs = 0.0
+    hay_bs = True
+    for i in items:
+        sub_usd = (i.precio_usd or 0) * i.cantidad
+        total_usd += sub_usd
+        if i.precio_bs is None:
+            hay_bs = False
+        else:
+            total_bs += i.precio_bs * i.cantidad
+        lineas.append(f"•⁠  ⁠{i.cantidad}× {i.producto} — ${_fmt_ve(sub_usd)}")
+    lineas.append("")
+    lineas.append(
+        f"*Total:* ${_fmt_ve(total_usd)} | Bs {_fmt_ve(total_bs)}"
+        if hay_bs
+        else f"*Total:* ${_fmt_ve(total_usd)}"
+    )
+    return "\n".join(lineas)
+
+
 async def _faltan_medicamentos_anunciados(
     ctx: AppContext, runtime: Any, messages: list[dict[str, Any]]
 ) -> list[str]:
@@ -1843,9 +1877,11 @@ async def _preguntar_metodo_entrega(
             "entrega: el cliente anunció más medicamentos (%s) — no pregunto la entrega",
             _faltan_entrega,
         )
+        _total_e = await _bloque_total_del_carrito(ctx, runtime)
         await _send(
             ctx, runtime._conv.id, runtime._crm_conv_id,
-            "Antes de cerrar: me pediste " + ", ".join(_faltan_entrega)
+            (_total_e + "\n\n" if _total_e else "")
+            + "Antes de cerrar: me pediste " + ", ".join(_faltan_entrega)
             + ". ¿Te los busco para agregarlos al pedido?",
         )
         return
@@ -3728,9 +3764,11 @@ async def _tool_loop(
                             "— no pregunto entrega todavía",
                             len(_faltan_e) + len(items_e), _faltan_e,
                         )
+                        _total_e2 = await _bloque_total_del_carrito(ctx, runtime)
                         await _send(
                             ctx, runtime._conv.id, runtime._crm_conv_id,
-                            "Antes de cerrar: me pediste "
+                            (_total_e2 + "\n\n" if _total_e2 else "")
+                            + "Antes de cerrar: me pediste "
                             + ", ".join(_faltan_e)
                             + ". ¿Te los busco para agregarlos al pedido?",
                         )
@@ -3785,9 +3823,11 @@ async def _tool_loop(
                                 "guard finalizar: faltan medicamentos anunciados %s — "
                                 "no cierro", _faltan_f,
                             )
+                            _total_f = await _bloque_total_del_carrito(ctx, runtime)
                             await _send(
                                 ctx, runtime._conv.id, runtime._crm_conv_id,
-                                "Antes de cerrar: me pediste "
+                                (_total_f + "\n\n" if _total_f else "")
+                                + "Antes de cerrar: me pediste "
                                 + ", ".join(_faltan_f)
                                 + ". ¿Te los busco para agregarlos al pedido?",
                             )
