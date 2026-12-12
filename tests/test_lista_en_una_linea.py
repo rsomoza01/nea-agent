@@ -338,3 +338,25 @@ def test_preguntar_por_delivery_no_es_consultar_un_medicamento():
         assert _pregunta_por_el_servicio_de_entrega(texto), texto
     # un medicamento NO dispara el backstop de envío
     assert not _pregunta_por_el_servicio_de_entrega("Analper forte")
+
+
+def test_la_lista_con_vinetas_y_gracias_delante_es_una_lista():
+    """«👍Gracias! Y también contarán con: • Nitazoxanida • Hepagras • Hepafol B12 •
+    Flavoxato» se respondió SOLO por el último: el «Gracias!» hacía que el mensaje se tratara
+    como cortesía (provider 36, 2026-12-12 15:44)."""
+    from app.turn import _medicamentos_enumerados, _parece_lista_medicamentos
+
+    texto = (
+        "👍Gracias! Y también contarán con:\n"
+        "•\u2060  \u2060Nitazoxanida -tab blister\n"
+        "•\u2060  \u2060Hepagras -cap\n"
+        "•\u2060  \u2060Hepafol B12 -cap\n"
+        "•\u2060  \u2060Flavoxato/Genurin blister"
+    )
+    assert _parece_lista_medicamentos(texto) is True
+    lista = _medicamentos_enumerados(texto)
+    assert [x.split()[0] for x in lista if x != "contaran"] == [
+        "nitazoxanida", "hepagras", "hepafol", "flavoxato",
+    ], lista
+    # una despedida sigue sin ser lista
+    assert _parece_lista_medicamentos("No gracias no las voy a comprar y disculpe") is False

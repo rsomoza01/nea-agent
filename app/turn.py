@@ -10825,6 +10825,21 @@ def _parece_lista_medicamentos(texto: str) -> bool:
     """
     if not texto:
         return False
+    # ── LISTA CON VIÑETAS ────────────────────────────────────────────────────────────────
+    #
+    # Una viñeta por línea ES una enumeración, sin comas ni conjunciones de por medio:
+    #     👍Gracias! Y también contarán con:
+    #     • Nitazoxanida -tab blister
+    #     • Hepagras -cap
+    #     • Hepafol B12 -cap
+    #     • Flavoxato/Genurin blister
+    # Va ANTES de los filtros de cortesía/reclamo: el «Gracias!» del encabezado hacía que el
+    # mensaje se tratara como cortesía, se descartara la lista y el agente contestara SOLO el
+    # último medicamento (provider 36, 2026-12-12 15:44).
+    if re.search(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S", texto):
+        if len(_medicamentos_enumerados(texto)) >= 2:
+            return True
+
     # Una NEGATIVA o despedida NUNCA es una lista. Sin este guard,
     # "No gracias no las voy a comprar y disculpe" se partía por la 'y' y el agente
     # respondía "No disponibles: DISCULPE VOY COMPRAR" más una lista de chocolates.
