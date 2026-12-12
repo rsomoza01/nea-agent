@@ -2578,6 +2578,8 @@ class ToolRuntime:
         self._profile = profile or BusinessProfile()
         # proveedor (dirección, horario, ciudad).
         self._provider_id_val = provider_id or ""
+        # (provider, término) → cuántas presentaciones tiene el catálogo de esa molécula.
+        self._cache_equivalencias: dict[tuple[str, str], int] = {}
         # Formas de pago del tenant (markdown `paymenType` de providers/{id} en
         # Firestore). Se carga con buscar_medicamento/_info_provider; el resumen
         # del pedido lo muestra OBLIGATORIAMENTE (cada farmacia define el suyo).
@@ -3396,6 +3398,40 @@ class ToolRuntime:
             CatalogSearchRequest(termino=str(args.get("nombre") or ""))
         )
         return resultado.to_tool_dict()
+
+    async def _aviso_menos_opciones(self, termino: str, mostrados: list[dict[str, Any]]) -> str:
+        """«De HIDROCLOROTIAZIDA el catálogo tiene 4 presentaciones; te muestro 1.»
+
+        El cliente pidió cinco medicamentos y vio UNA sola opción de hidroclorotiazida, sin
+        saber si era todo lo que hay (provider 36, 2026-12-12). El CRM cuenta las
+        presentaciones del mismo principio activo (`totalEquivalentes`, sin filtrar dosis ni
+        forma) y aquí se compara con lo que se está mostrando.
+        """
+        if not mostrados or not termino:
+            return ""
+        clave = (self._provider_id, _clave_busqueda(termino))
+        if clave in self._cache_equivalencias:
+            total = self._cache_equivalencias[clave]
+        else:
+            try:
+                data = await self._ctx.crm.get_equivalente(
+                    self._provider_id, termino, limit=1
+                )
+            except Exception:  # noqa: BLE001 — nunca romper la búsqueda por esto
+                return ""
+            total = int(data.get("totalEquivalentes") or 0) if data else 0
+            self._cache_equivalencias[clave] = total
+        if total <= len(mostrados):
+            return ""
+        droga = _termino_sin_forma(termino).upper()
+        logger.info(
+            "buscar_medicamento: '%s' — %d mostrados de %d en el catálogo; se avisa",
+            termino, len(mostrados), total,
+        )
+        return (
+            f"ℹ️ De {droga} el catálogo tiene {total} presentaciones y te muestro "
+            f"{len(mostrados)}. Dime si quieres ver las demás."
+        )
 
     async def _buscar_medicamento(self, args: dict[str, Any]) -> dict[str, Any]:
         nombre = str(args.get("nombre") or "").strip()
@@ -4490,6 +4526,10 @@ class ToolRuntime:
         products, self.aviso_forma = _aplicar_forma(
             products, nombre, self._forma_del_pedido(nombre)
         )
+        # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?
+        _aviso_eq = await self._aviso_menos_opciones(nombre_pedido, list(products))
+        if _aviso_eq:
+            self.aviso_forma = (self.aviso_forma + "\n" + _aviso_eq).strip()
         if self.aviso_forma:
             # La forma pedida no está con ese nombre, pero puede estar bajo una MARCA
             # ('metronidazol óvulos' → OVUMET 500MG X 10OVU). Se suman esas
