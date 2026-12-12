@@ -4024,8 +4024,25 @@ class ToolRuntime:
                     eq = {}
                 oficiales = self._normalizar_equivalentes(eq)
                 if oficiales:
-                    # El endpoint garantiza set de principios idéntico y misma dosis: no hace
-                    # falta volver a filtrar por relevancia (el título no lleva el nombre).
+                    # El endpoint garantiza set de principios idéntico y misma dosis, pero el
+                    # REGISTRO puede resolver mal el término y devolver otro fármaco. Caso
+                    # real (provider 36, 2026-12-12 20:22): «ácido fólico» resolvía a
+                    # PRINCIPIO ['acido acetilsalicilico'] y el cruce añadía tres ASPIRINAS
+                    # (Cardipirina, Coratab, Caloxpirina) a la lista del ácido fólico.
+                    # Se exige que los principios de la alternativa CONTENGAN todos los
+                    # tokens de fármaco del término: FULGRAM (amoxicilina + ac. clavulánico)
+                    # sigue entrando; la aspirina ya no.
+                    _tokens_term = [_normalizar_tildes(t) for t in tokens_farmaco(nombre)]
+                    oficiales = [
+                        x for x in oficiales
+                        if all(
+                            t in _normalizar_tildes(
+                                " ".join(x.get("principiosActivos") or []).lower()
+                            )
+                            for t in _tokens_term
+                        )
+                    ] or []
+                if oficiales:
                     faltan = {
                         _normalizar_tildes(str(x.get("producto") or "").lower())
                         for x in products

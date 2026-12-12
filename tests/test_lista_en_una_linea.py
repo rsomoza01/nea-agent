@@ -80,3 +80,22 @@ def test_la_consulta_se_reconoce_como_lista():
     assert _parece_lista_medicamentos("precio del atamel") is False
     assert _parece_lista_medicamentos("precio de cefadroxilo 500 mg") is False
     assert _parece_lista_medicamentos("No gracias no las voy a comprar y disculpe") is False
+
+
+def test_el_cruce_por_principio_no_mete_otro_farmaco():
+    """«ácido fólico» resolvía a ['acido acetilsalicilico'] en el registro y el cruce añadía
+    tres aspirinas a la lista del ácido fólico (provider 36, 2026-12-12 20:22)."""
+    from app.relevancia import tokens_farmaco
+
+    def compatible(termino, principios):
+        from app.tools import _normalizar_tildes
+
+        toks = [_normalizar_tildes(t) for t in tokens_farmaco(termino)]
+        txt = _normalizar_tildes(" ".join(principios).lower())
+        return all(t in txt for t in toks)
+
+    assert compatible("acido folico", ["acido acetilsalicilico"]) is False
+    assert compatible("acido folico", ["acido folico"]) is True
+    # los casos legítimos siguen entrando
+    assert compatible("amoxicilina acido clavulanico", ["acido clavulanico", "amoxicilina"]) is True
+    assert compatible("salmeterol", ["salmeterol", "fluticasona"]) is True
