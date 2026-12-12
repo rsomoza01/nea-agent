@@ -9949,10 +9949,20 @@ def _aviso_no_lo_tengo(term: str, ausente: str) -> str:
     # EL NOMBRE COMPLETO. Decir «No tengo B12» cuando el cliente pidió «Hepafol B12» deja la
     # frase sin sujeto: lo que no hay es la presentación HEPAFOL B12 (provider 36,
     # 2026-12-12 20:35). Se nombra el término tal cual y, debajo, lo que sí hay.
-    _pedido_completo = _termino_sin_forma(term).strip().upper() or term.strip().upper()
+    # QUÉ SE NOMBRA. Si la palabra ausente va al PRINCIPIO («amor nitrofurantoina»: 'amor' es
+    # el vocativo) se nombra solo esa palabra. Si va DESPUÉS del fármaco («hepafol b12»: falta
+    # la variante B12) se nombra el pedido COMPLETO, porque «No tengo B12» deja la frase sin
+    # sujeto (provider 36, 2026-12-12 20:35).
+    _palabras_term = [w for w in term.split() if w.strip()]
+    _ausente_es_primera = bool(_palabras_term) and (
+        _norm_simple(_palabras_term[0]) == _norm_simple(ausente)
+    )
+    _nombrado = ausente.upper() if _ausente_es_primera else (
+        _termino_sin_forma(term).strip().upper() or term.strip().upper()
+    )
     if resto_util:
-        return f"⚠️ No tengo {_pedido_completo}. De {resto.upper()} hay esto:"
-    return f"⚠️ No tengo {_pedido_completo}."
+        return f"⚠️ No tengo {_nombrado}. De {resto.upper()} hay esto:"
+    return f"⚠️ No tengo {_nombrado}."
 
 
 def _aviso_sustitucion(runtime: Any) -> str:
