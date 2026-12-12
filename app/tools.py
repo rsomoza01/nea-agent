@@ -3346,6 +3346,24 @@ class ToolRuntime:
             return None  # el crudo traía dosis y el inferido la perdería
         return inferido
 
+    def _dosis_es_ambigua(self) -> bool:
+        """¿La dosis que acaba de dar el cliente puede ser de VARIOS medicamentos?
+
+        En un hilo de tres medicamentos (`last_options` mezcla prednisona, omega y
+        naproxeno) un «de 5mg» NO es del último que se buscó: hay que preguntar de cuál.
+        Pegarla al `last_term` a ciegas respondía «⚠️ No tengo de 5 mg. Lo tengo en: 1000 mg»
+        sobre el OMEGA (provider 36, 2026-12-12 15:39).
+        """
+        cabezas = {
+            t.split()[0].lower()
+            for t in (
+                str(p.get("producto") or p.get("nombre") or "")
+                for p in (self.last_options or [])
+            )
+            if t
+        }
+        return len(cabezas) > 1
+
     async def _buscar_catalogo(self, args: dict[str, Any]) -> dict[str, Any]:
         """Adaptador de la herramienta `buscar_medicamento` → caso de uso UC-01.
 
@@ -3389,7 +3407,26 @@ class ToolRuntime:
         # El agente preguntó «¿de cuántos mg lo necesitas?» y el cliente contestó «de 5mg»:
         # se buscaba «5mg» a secas y no aparecía nada. Si el término es SOLO dosis o forma,
         # se le pega el último término buscado (provider 36, 2026-12-12).
-        if _es_solo_dosis(nombre) and self.last_term:
+        if _es_solo_dosis(nombre):
+            if not self.last_term:
+                return {
+                    "ok": False,
+                    "error": "dosis_sin_medicamento",
+                    "detalle": (
+                        "el cliente dio SOLO una dosis y no hay medicamento previo en el hilo. "
+                        "Pregúntale de qué medicamento es esa dosis; no busques la dosis sola."
+                    ),
+                }
+            if self._dosis_es_ambigua():
+                return {
+                    "ok": False,
+                    "error": "dosis_ambigua",
+                    "detalle": (
+                        "el cliente dio SOLO una dosis y en el hilo hay VARIOS medicamentos. "
+                        "Pregúntale a cuál se la aplica (nómbralos). No busques la dosis sola "
+                        "ni la cuelgues del último medicamento: sería un precio equivocado."
+                    ),
+                }
             nombre = f"{self.last_term} {nombre}".strip()
             logger.info(
                 "buscar_medicamento: término solo-dosis '%s' → refino con last_term → '%s'",

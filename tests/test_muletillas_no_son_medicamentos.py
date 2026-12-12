@@ -100,3 +100,24 @@ def test_la_dosis_suelta_refina_el_termino_anterior():
     assert _es_solo_dosis("una") is False
     assert _es_solo_dosis("prednisona 5mg") is False
     assert _es_solo_dosis("omega 3") is False
+
+
+def test_la_dosis_no_se_cuelga_del_ultimo_si_hay_varios_medicamentos():
+    """Con prednisona + omega + naproxeno en el hilo, «de 5mg» se colgó del OMEGA y respondió
+    «⚠️ No tengo de 5 mg. Lo tengo en: 1000 mg» (provider 36, 2026-12-12 15:39)."""
+    from app.tools import ToolRuntime
+
+    rt = ToolRuntime.__new__(ToolRuntime)
+    rt.last_options = [
+        {"producto": "PREDNISONA 5MG X30 TAB VO CALOX"},
+        {"producto": "OMEGA 3,6,9 1000  MG X 60CAPS HERBAPLANT"},
+        {"producto": "NAPROXENO  275 MG X10TAB GENVEN"},
+    ]
+    assert rt._dosis_es_ambigua() is True          # hay que preguntar de cuál
+
+    rt.last_options = [
+        {"producto": "PREDNISONA DIACORT 3MG/ML 60 ML SUSP DISTRILAB"},
+        {"producto": "PREDNISONA 5MG X30 TAB VO CALOX"},
+        {"producto": "PREDNISONA 50MG X10 TAB VO CALOX"},
+    ]
+    assert rt._dosis_es_ambigua() is False         # un solo fármaco: se refina sin preguntar
