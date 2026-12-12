@@ -3221,6 +3221,30 @@ async def _tool_loop(
                             )
                             aviso_forma_receta = ""
                         _base_titulo = runtime.corregido_a or med
+                        # ── SUSTITUCIÓN POR PRINCIPIO ACTIVO ────────────────────────────
+                        #
+                        # «-Asaprol Tab 81mg» no está en el catálogo; el registro oficial
+                        # resuelve ASAPROL → ácido acetilsalicílico y devuelve ASPIRINIL,
+                        # CARDIPIRINA… Encabezar eso con «ACIDO» (la primera palabra del
+                        # producto) o con «ASAPROL» a secas es igual de confuso: hay que
+                        # decir que es una SUSTITUCIÓN (provider 36, 2026-12-12 13:37).
+                        _pa_resuelto = getattr(runtime, "principio_activo_resuelto", None) or []
+                        _sustitucion_pa = ""
+                        if _pa_resuelto and prods:
+                            _titulos_prods = " ".join(
+                                _normalizar_tildes(
+                                    str(p.get("producto") or p.get("nombre") or "").lower()
+                                )
+                                for p in prods
+                            )
+                            _nucleo_med = _normalizar_tildes(
+                                (_termino_sin_forma(med) or med).lower()
+                            )
+                            if _nucleo_med and _nucleo_med not in _titulos_prods:
+                                _sustitucion_pa = (
+                                    f"⚠️ No tengo {med.strip().upper()}. Por principio activo "
+                                    f"({', '.join(_pa_resuelto)}) tengo:"
+                                )
                         if aviso_forma_receta:
                             _base_titulo = _termino_sin_forma(_base_titulo)
                         titulo = _base_titulo.upper()
@@ -3247,6 +3271,11 @@ async def _tool_loop(
                             # 2026-10-29). Misma regla que `_avisos_de_lista`.
                             if aviso_dosis and dosis_pedida:
                                 titulo = _titulo_sin_dosis(titulo, dosis_pedida)
+                        if _sustitucion_pa:
+                            # El encabezado es lo que PIDIÓ el cliente y el aviso dice que es
+                            # una sustitución por principio activo.
+                            titulo = med.strip().upper()
+                            avisos[titulo] = _sustitucion_pa
                         if prods:
                             # el 3.er elemento es el nombre que escribió el cliente:
                             # `_formatear_receta` lo usa para decir «de GESLUTIN los
@@ -10007,10 +10036,25 @@ def _titulo_por_marcas(productos: list[dict[str, Any]], term: str) -> str:
         return term
     nucleo = ((_termino_sin_forma(term) or term).split() or [""])[0].lower()
     titulos = [str(p.get("producto") or p.get("nombre") or "") for p in productos]
-    if not nucleo or any(
-        _normalizar_tildes(nucleo) in _normalizar_tildes(x.lower()) for x in titulos if x
-    ):
-        return term  # algún producto sí lleva el nombre: el encabezado está bien
+    # La comparación tiene que tolerar el TYPO del cliente. «Acetominofen» (como lo escribió)
+    # contra «ACETAMINOFEN» (como está en el catálogo) no coincide literalmente, así que esta
+    # función concluía «ningún producto lleva el nombre pedido» y encabezaba
+    # «ACETAMINOFEN / ACEBLU» — el fármaco mezclado con la marca de un producto
+    # (provider 36, 2026-12-12 13:37).
+    _nucleo_n = _normalizar_tildes(nucleo)
+
+    def _aparece(x: str) -> bool:
+        texto_n = _normalizar_tildes(x.lower())
+        if _nucleo_n and _nucleo_n in texto_n:
+            return True
+        return any(
+            difflib.SequenceMatcher(None, _nucleo_n, w).ratio() >= 0.85
+            for w in texto_n.split()
+            if len(w) >= 5 and len(_nucleo_n) >= 5
+        )
+
+    if not nucleo or any(_aparece(x) for x in titulos if x):
+        return term  # algún producto sí lleva el nombre (aun con typo): el encabezado está bien
     marcas: list[str] = []
     for x in titulos:
         primera = (x.split() or [""])[0].strip(" -.,:;()[]")
