@@ -4342,6 +4342,9 @@ _FILLER = {
     "sera", "será", "seran", "serán", "seria", "sería", "serian", "serían",
     "podra", "podrá", "podran", "podrán", "podria", "podría", "podrian", "podrían",
     "habra", "habrá", "habran", "habrán", "tendra", "tendrá", "tendran", "tendrán",
+    # «Y también contarán con:» es el ENCABEZADO de la lista, no un medicamento.
+    "contaran", "contarán", "contarian", "contarían", "disponen", "dispondran",
+    "dispondrán", "traeran", "traerán",
     "estara", "estará", "estaran", "estarán", "abran", "abrÁ", "abrá",
     "quisiera", "querría", "quiza", "quizá", "quizas", "quizás", "acaso",
 }
@@ -9507,6 +9510,12 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
     # término y el agente contestaba «ACETOMINOFEN AMLODIPINA TAB 81MG» (provider 36,
     # 2026-12-12 13:37).
     if re.search(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S", limpio_txt):
+        # LO QUE VA ANTES DE LA PRIMERA VIÑETA ES EL ENCABEZADO, NO UN MEDICAMENTO.
+        # «Y también contarán con:» se buscaba como fármaco y el cliente leía
+        # «⚠️ No disponibles en el catálogo: CONTARAN» (provider 36, 2026-12-12 20:09).
+        limpio_txt = re.sub(
+            r"\A.*?(?=(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S)", "", limpio_txt, flags=re.DOTALL
+        )
         trozos = [
             p.strip()
             for p in re.split(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*", limpio_txt)
