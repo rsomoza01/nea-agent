@@ -9513,12 +9513,12 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
         # LO QUE VA ANTES DE LA PRIMERA VIÑETA ES EL ENCABEZADO, NO UN MEDICAMENTO.
         # «Y también contarán con:» se buscaba como fármaco y el cliente leía
         # «⚠️ No disponibles en el catálogo: CONTARAN» (provider 36, 2026-12-12 20:09).
-        limpio_txt = re.sub(
-            r"\A.*?(?=^[ \t]*(?:[-•*·⁃]|\d+[.)])[ \t]*\S)",
-            "",
-            limpio_txt,
-            flags=re.DOTALL | re.MULTILINE,
-        )
+        # (línea a línea: el lookahead con `.*?` se comía también la PRIMERA viñeta)
+        _lineas_txt = limpio_txt.splitlines()
+        for _i, _l in enumerate(_lineas_txt):
+            if re.match(r"\s*(?:[-•*·⁃]|\d+[.)])\s*\S", _l):
+                limpio_txt = "\n".join(_lineas_txt[_i:])
+                break
         trozos = [
             p.strip()
             for p in re.split(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*", limpio_txt)
