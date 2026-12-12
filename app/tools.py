@@ -2709,6 +2709,9 @@ class ToolRuntime:
         # Lo fija `run_turn`: ¿el cliente no ha escrito nada en esta sesión? Decide si el
         # saludo que se manda es el del NEGOCIO (bienvenida) o el corto.
         self.primer_turno_sesion: bool | None = None
+        # Mensajes del turno (los fija `run_turn`): los guards que miran lo que el cliente
+        # ENUMERÓ antes de cerrar el pedido los necesitan.
+        self.mensajes_turno: list[dict[str, Any]] = []
         # Aviso de vocabulario para el cliente ("a lo que te refieres lo tengo como
         # MASCARILLA"). Vive TODO el turno: `aviso_forma` se limpia en cada búsqueda y
         # una segunda búsqueda del mismo turno lo borraba antes de que el turno lo
