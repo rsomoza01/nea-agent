@@ -1941,10 +1941,11 @@ _FORMA_CANONICA: dict[str, str] = {
 _FAMILIA_DE_FORMA: dict[str, str] = {
     "suspensión": "liquida", "jarabe": "liquida", "solución oral": "liquida",
     "gotas": "liquida", "elixir": "liquida", "emulsión": "liquida", "líquido": "liquida",
-    # TABLETAS y CÁPSULAS son familias DISTINTAS: quien pide cápsulas no quiere que le
-    # ofrezcan la tableta del mismo fármaco (medido con 'omeprazol en capsulas' → la tableta
-    # salía la primera). Si no hay cápsulas, el fallback ofrece la lista completa CON aviso.
-    "tabletas": "tabletas", "cápsulas": "capsulas",
+    # TABLETAS / CÁPSULAS / COMPRIMIDOS SON LO MISMO para el cliente (pedido del dueño,
+    # 2026-12-13). Antes eran familias distintas y al pedir «en tabletas» se avisaba de que no
+    # había tabletas aunque hubiera cápsulas del mismo fármaco. La AMPOLLA sí es otra cosa:
+    # «inyectable» sigue siendo familia aparte.
+    "tabletas": "solido", "cápsulas": "solido",
     "polvo": "polvo",
     "crema": "topica", "ungüento": "topica", "gel": "topica", "loción": "topica",
     "inyectable": "inyectable",
@@ -2134,6 +2135,11 @@ def _aviso_forma(
         return ""
     etiquetas = {_etiqueta_de_forma(_titulo_de_producto(p)) for p in productos}
     if etiqueta_pedida in etiquetas:
+        return ""
+    # TAB / CAP / COMP son lo mismo: si pidió tabletas y hay cápsulas, no hay nada que avisar.
+    if _FAMILIA_DE_FORMA.get(etiqueta_pedida) == "solido" and any(
+        _FAMILIA_DE_FORMA.get(e) == "solido" for e in etiquetas
+    ):
         return ""
     # La FAMILIA manda: "solución oral" y "líquido" son lo mismo para el cliente, y negar
     # "en solución oral" mientras se lista un SOL BUCAL es una contradicción en dos líneas

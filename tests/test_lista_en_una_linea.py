@@ -99,3 +99,39 @@ def test_el_cruce_por_principio_no_mete_otro_farmaco():
     # los casos legítimos siguen entrando
     assert compatible("amoxicilina acido clavulanico", ["acido clavulanico", "amoxicilina"]) is True
     assert compatible("salmeterol", ["salmeterol", "fluticasona"]) is True
+
+
+# ── AMPOLLA ≠ TABLETA; TAB, CAP y COMP son lo mismo ────────────────────────────────
+def test_ampolla_solo_ampollas():
+    from app.tools import _filtrar_por_forma, _forma_pedida
+
+    productos = [
+        {"producto": "COMPLEJO B BLISTER  X10 TAB VO ecar"},
+        {"producto": "NEUROMIX COMPLEJO B X10 COMP LETI"},
+        {"producto": "DECA LENTERMINA COMPLEJO B + LIDOCAINA  X3 AMP I.M BIOTECH"},
+        {"producto": "COMPLEJO B X60 TABLETAS VO FITOSANA"},
+    ]
+    familia, _ = _forma_pedida("complejo b ampolla endovenoso")
+    filtrados = _filtrar_por_forma(productos, familia)
+    assert [p["producto"] for p in filtrados] == [
+        "DECA LENTERMINA COMPLEJO B + LIDOCAINA  X3 AMP I.M BIOTECH"
+    ]
+
+
+def test_tableta_capsula_y_comprimido_son_lo_mismo():
+    from app.tools import _aviso_forma, _filtrar_por_forma, _forma_pedida
+
+    productos = [
+        {"producto": "COMPLEJO B BLISTER  X10 TAB VO ecar"},
+        {"producto": "NEUROMIX COMPLEJO B X10 COMP LETI"},
+        {"producto": "COMPLEJO B X60 TABLETAS VO FITOSANA"},
+    ]
+    familia, etiqueta = _forma_pedida("complejo b en tabletas")
+    filtrados = _filtrar_por_forma(productos, familia)
+    assert len(filtrados) == 3          # las tres son «sólido»
+    assert _aviso_forma(filtrados, "complejo b en tabletas", etiqueta) == ""
+
+    # pedir cápsulas con tabletas en el catálogo tampoco es motivo de aviso
+    familia_cap, etiqueta_cap = _forma_pedida("complejo b en capsulas")
+    assert familia_cap == "solido"
+    assert _aviso_forma(filtrados, "complejo b en capsulas", etiqueta_cap) == ""

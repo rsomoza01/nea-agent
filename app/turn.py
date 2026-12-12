@@ -10736,6 +10736,18 @@ def _formatear_receta(
         pedido = str(grupo[2]).strip() if len(grupo) > 2 and grupo[2] else ""
         if not products:
             continue
+        # LA FORMA PEDIDA EN ESTE ÍTEM. «complejo B en ampolla endovenoso» no puede devolver
+        # tabletas: si el cliente pide AMPOLLA, solo van ampollas; TAB/CAP/COMP son lo mismo.
+        # Sin esto la lista de una receta mezclaba las tres formas y el cliente tenía que
+        # buscar a ojo cuál era la ampolla (provider 36, 2026-12-13 20:11).
+        _fam_item, _etq_item = _forma_pedida(pedido or titulo)
+        _aviso_item = ""
+        if _fam_item:
+            _filtrados = _filtrar_por_forma(products, _fam_item)
+            if _filtrados and len(_filtrados) < len(products):
+                products = _filtrados
+            else:
+                _aviso_item = _aviso_forma(products, pedido or titulo, _etq_item)
         nuevos = [p for p in products if _clave_producto(p) not in ya_listados]
         if not nuevos:
             # Todos sus productos ya salieron arriba: no se repite el bloque.
@@ -10753,7 +10765,7 @@ def _formatear_receta(
         lineas.append(titulo.strip().upper())
         # El aviso va pegado a su medicamento: el cliente acaba de leer el nombre y
         # necesita saber que el envase que pidió no está, ANTES de la lista.
-        _aviso = (avisos or {}).get(titulo.strip().upper())
+        _aviso = (avisos or {}).get(titulo.strip().upper()) or _aviso_item
         if _aviso:
             lineas.append(_aviso)
             lineas.append("")
