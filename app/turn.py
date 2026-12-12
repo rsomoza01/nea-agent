@@ -1112,6 +1112,18 @@ async def run_turn(
         getattr(runtime, "last_products_term", None) or getattr(runtime, "last_term", "") or "",
         runtime.last_products or [],
     )
+    # LA VARIANTE PEDIDA NO EXISTE Y EL MODELO SE LO CALLA.
+    #
+    # «Analper forte» no está en el catálogo (hay ANALPER NAX y ANALPER PLUS). El aviso se
+    # calcula en la búsqueda, pero el modelo escribe su propia introducción («Manejo Analper en
+    # estas presentaciones…») y el cliente acaba leyendo el encabezado ANALPER FORTE como si
+    # existiera. Aquí es OBLIGATORIO: si el texto no lo dice, se antepone.
+    if farmacia and final_text:
+        _aviso_var = getattr(runtime, "aviso_variante", "") or ""
+        if _aviso_var and "No tengo" not in final_text:
+            logger.info("backstop variante: antepongo el aviso — %s", _aviso_var)
+            final_text = _aviso_var + "\n\n" + final_text
+
     # LA CONCENTRACIÓN PEDIDA NO ESTÁ Y EL MODELO SE LO CALLA.
     #
     # «Amlodipina 5mg» recibía una lista de AMLODIPINA 10 MG sin decir que la de 5 no
