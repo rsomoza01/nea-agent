@@ -38,9 +38,10 @@ def test_los_ocho_medicamentos_de_la_lista():
     assert len(lista) == 8, lista
     assert lista[0].startswith("cardesartan")
     assert lista[1].startswith("epironolactona")
-    assert lista[2] == "complejo b"
-    assert "acido folico" in lista
-    assert "vitamina c" in lista
+    assert lista[2].startswith("complejo b")
+    # la FORMA del trozo viaja con el término: «acido folico ampolla», no «acido folico»
+    assert any(x.startswith("acido folico") for x in lista)
+    assert any(x.startswith("vitamina c") for x in lista)
     assert any(x.startswith("tiocolchicosido") for x in lista)
     assert any(x.startswith("ketoprofeno") for x in lista)
     assert any(x.startswith("dexametasona") for x in lista)

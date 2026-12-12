@@ -8835,14 +8835,39 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
         # un medicamento: el «10cc» del complejo B acababa en la lista como producto.
         if re.fullmatch(r"d?\s*\d+(?:[.,]\d+)?\s*(?:cc|ml|mg|mgr|g)\s*", limpio, re.IGNORECASE):
             continue
+        # LA FORMA DEL TROZO VIAJA CON EL TÉRMINO. `_extraer_termino_medicamento` se come
+        # «en ampolla endovenoso» y luego el ítem «complejo b» no sabe que pidieron ampolla
+        # (mientras «tiocolchicosido ampolla» sí la conservaba). Sin esto la lista agrupada
+        # mezclaba tabletas y ampollas del mismo medicamento.
+        _forma_trozo = re.search(
+            r"\b(ampollas?|tabletas?|comprimidos?|capsulas?|jarabes?|cremas?|gotas?|"
+            r"supositorios?|ovulos?|sobres?)\b",
+            trozo,
+            re.IGNORECASE,
+        )
         de = _parsear_medicamentos_receta(limpio)
         if not de:
             cand = _limpiar_termino_medicamento(limpio) or limpio
             cand = _extraer_termino_medicamento(cand) or cand
             de = [cand] if cand and _termino_es_medicamento_plausible(cand) else []
+        # La forma del trozo se AÑADE al término si no la lleva: da igual quién lo extrajo.
+        if _forma_trozo:
+            _palabra = _forma_trozo.group(1).lower()
+            de = [
+                x
+                if re.search(
+                    r"\b(ampolla|tableta|comprimido|capsula|jarabe|crema|gota|sobre)",
+                    x,
+                    re.IGNORECASE,
+                )
+                else f"{x} {_palabra}"
+                for x in de
+            ]
         for x in de:
             if _hay_complejo_b and "complejo" in x.strip().lower():
-                x = "complejo b"
+                # «complejo B» se conserva entero… sin perder la forma que traía el trozo
+                # («complejo b ampolla»).
+                x = re.sub(r"^complejo(?:\s+b)?", "complejo b", x.strip(), flags=re.IGNORECASE)
             if x and x not in out:
                 out.append(x)
     return out
