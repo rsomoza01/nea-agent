@@ -9514,7 +9514,10 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
         # «Y también contarán con:» se buscaba como fármaco y el cliente leía
         # «⚠️ No disponibles en el catálogo: CONTARAN» (provider 36, 2026-12-12 20:09).
         limpio_txt = re.sub(
-            r"\A.*?(?=(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S)", "", limpio_txt, flags=re.DOTALL
+            r"\A.*?(?=^[ \t]*(?:[-•*·⁃]|\d+[.)])[ \t]*\S)",
+            "",
+            limpio_txt,
+            flags=re.DOTALL | re.MULTILINE,
         )
         trozos = [
             p.strip()
