@@ -3543,8 +3543,11 @@ class ToolRuntime:
                 "buscar_medicamento: '%s' — el catálogo solo tiene %s en otra dosis (%s)",
                 termino, dosis_ped, otras[:3],
             )
+            # Aquí ya se están mostrando TODAS las de la dosis pedida: lo que falta decir es
+            # que existen otras concentraciones (y no «solo tengo en 12.5 MG», que se lee mal
+            # después de listar dos opciones de 12.5).
             return (
-                f"ℹ️ De {droga} ahora mismo solo tengo en {dosis_ped.upper()}. También hay en "
+                f"ℹ️ De {droga} también hay en "
                 f"{', '.join(o.upper() for o in otras[:3])}; dime si te sirve otra "
                 "concentración."
             )
