@@ -49,6 +49,7 @@ from app.state import (
 )
 from app.tools import (
     _es_solo_dosis,
+    _etiqueta_de_forma,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
     ToolRuntime,
