@@ -170,3 +170,28 @@ def test_blister_no_es_una_forma_que_falte():
     # y la palabra no queda pegada al nombre del medicamento
     assert _termino_sin_forma("omega 3 blister") == "omega 3"
     assert _etiqueta_de_forma("OMEGA 3,6,9 1000  MG X 60CAPS HERBAPLANT") == "cápsulas"
+
+
+def test_por_separado_dentro_de_una_lista_no_es_una_pregunta():
+    """La clienta mandó SEIS medicamentos y «— tanto por separado como juntos—» disparó el
+    backstop de «¿solo lo tienes por separado?», que contestó por el CANDESARTAN anterior
+    («No hace falta: es un solo producto») y perdió las cinco consultas
+    (provider 36, 2026-12-12 11:58)."""
+    from app.turn import _medicamentos_enumerados, _medicamentos_por_dosis, _pregunta_por_separado
+
+    texto = (
+        "Hola buenos días!\nQuisiera saber si tienen disponible:\n"
+        "•⁠  ⁠⁠Olmesartan 40 mg blister \n"
+        "•⁠  ⁠⁠Hidroclorotiazida 12.5 mg (blister)\n"
+        "— tanto por separado como juntos—\n"
+        "•⁠  ⁠⁠Diosmina + Hespiridina \n"
+        "•⁠  ⁠⁠Omeprazol 20 mg blister\n"
+        "•⁠  ⁠⁠Esomeprazol 40 mg blister\n"
+        "De antemano gracias"
+    )
+    assert _pregunta_por_separado(texto) is True          # la frase está
+    lista = _medicamentos_enumerados(texto) or _medicamentos_por_dosis(texto)
+    assert len(lista) >= 2, lista                          # y hay lista → el backstop NO aplica
+    assert [x.split()[0] for x in lista] == [
+        "olmesartan", "hidroclorotiazida", "diosmina", "omeprazol", "esomeprazol",
+    ], lista

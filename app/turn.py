@@ -828,7 +828,16 @@ async def run_turn(
     # «¿SOLO LO TIENES POR SEPARADO?» — pregunta sobre la respuesta ANTERIOR, no un
     # medicamento. Se contesta con el producto que se acaba de cotizar, sin pasar por el LLM:
     # el modelo negaba el producto dos líneas después de haberle dado el precio.
-    if farmacia and _pregunta_por_separado(user_text):
+    # ...PERO NO CUANDO EL MENSAJE ES UNA LISTA DE MEDICAMENTOS.
+    #
+    # Provider 36, 2026-12-12 11:58. La clienta mandó SEIS medicamentos y la coletilla
+    # «— tanto por separado como juntos—» entre dos viñetas disparó este backstop: el turno
+    # murió contestando por el CANDESARTAN de la conversación anterior («No hace falta: es un
+    # solo producto, no hay que comprarlo por partes») y las cinco consultas se perdieron.
+    # «Por separado» dentro de una enumeración es parte de la lista, no una pregunta sobre lo
+    # que se acaba de cotizar.
+    _enum_sep = _medicamentos_enumerados(user_text) or _medicamentos_por_dosis(user_text)
+    if farmacia and _pregunta_por_separado(user_text) and len(_enum_sep) < 2:
         _prod_sep = getattr(runtime, "last_product", None) or (
             runtime.last_options[0] if runtime.last_options else None
         )
