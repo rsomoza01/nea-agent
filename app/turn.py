@@ -872,6 +872,25 @@ async def run_turn(
     typing_task = asyncio.create_task(
         _typing_heartbeat(ctx, str(crm_conv_id), typing_stop)
     )
+    # ── ¿CUÁNTOS MEDICAMENTOS TRAE LA CONSULTA? (ANTES de la primera búsqueda) ─────────
+    #
+    # El backstop lo sabía, pero el modelo busca ANTES que el backstop: sus rescates caros
+    # (variantes, principio activo con LLM) se gastaban con el contador a cero. Medido en el
+    # turno de diez medicamentos de Blanca Obando: 22 s en «gotas carmen» y 15 s en «valeriana
+    # gotas» solo en la pasada del modelo (provider 36, 2026-12-13).
+    if farmacia:
+        try:
+            _lista_turno = _medicamentos_enumerados(user_text or "") or _medicamentos_por_dosis(
+                user_text or ""
+            )
+            if len(_lista_turno) >= 2:
+                runtime.medicamentos_del_turno = len(_lista_turno)
+                logger.info(
+                    "turno con %d medicamento(s) — se limitan los rescates caros",
+                    len(_lista_turno),
+                )
+        except Exception:  # noqa: BLE001 — el conteo nunca rompe el turno
+            pass
     try:
         final_text = await _tool_loop(ctx, messages, runtime, farmacia=farmacia, user_text=user_text)
     except LlmExhausted as exc:
