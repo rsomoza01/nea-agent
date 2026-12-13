@@ -3582,6 +3582,11 @@ class ToolRuntime:
         """
         if not mostrados or not termino:
             return ""
+        # EN UNA CONSULTA DE VARIOS MEDICAMENTOS ESTA NOTA NO SE MUESTRA, así que tampoco se
+        # consulta: es una llamada al CRM por medicamento y con diez medicamentos agotaba el
+        # presupuesto del turno («no me alcanzó a consultar: …», Blanca Obando, provider 36).
+        if int(getattr(self, "medicamentos_del_turno", 0) or 0) >= 3:
+            return ""
         info = await self._info_equivalencias(termino)
         total = int(info.get("total") or 0)
         if total <= len(mostrados):
@@ -4808,7 +4813,9 @@ class ToolRuntime:
         # «hidroclorotiazida 12.5 mg» mostraba DI-EUDRIN ($6,00) y se callaba GENVEN ($6,90),
         # que también está. El cruce por principio activo (registro oficial + dosis) sí las
         # conoce, así que se consulta SIEMPRE que el catálogo tenga más de las mostradas.
-        if products and self._provider_id and nombre:
+        # Con CUATRO o más opciones ya no se cruza: sumar más alarga la respuesta y gasta una
+        # llamada al CRM por medicamento (con diez medicamentos agotaba el turno).
+        if products and self._provider_id and nombre and len(products) < 4:
             _info_eq = await self._info_equivalencias(nombre)
             _total_cat = int(_info_eq.get("total") or 0)
             if _total_cat > len(products):

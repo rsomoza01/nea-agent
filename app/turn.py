@@ -3036,6 +3036,7 @@ async def _tool_loop(
                                 )
                                 medicamentos = enumerados
                     if medicamentos:
+                        runtime.medicamentos_del_turno = len(medicamentos)
                         logger.info(
                             "backstop lista: %d medicamento(s) en la consulta: %s",
                             len(medicamentos), medicamentos[:5],
@@ -3098,12 +3099,17 @@ async def _tool_loop(
                         # sin respuesta y bloquea los mensajes que llegan entretanto (el
                         # lock por identidad los hace esperar). Si se agota, se responde
                         # con lo consultado y se dice qué falta.
-                        if time.monotonic() - _t0_backstop > PRESUPUESTO_BACKSTOP_S:
+                        # PRESUPUESTO ADAPTATIVO: con diez medicamentos, 45 s no alcanzan y
+                        # el cliente recibe «no me alcanzó a consultar» para siete de ellos
+                        # (Blanca Obando, provider 36, 2026-12-13). Se da tiempo por
+                        # medicamento, con techo, para no dejar la conversación colgada.
+                        _presupuesto = min(110, max(PRESUPUESTO_BACKSTOP_S, 9 * len(medicamentos)))
+                        if time.monotonic() - _t0_backstop > _presupuesto:
                             pendientes = medicamentos[medicamentos.index(med):]
                             logger.warning(
                                 "backstop receta: presupuesto de %ds agotado — se responde "
                                 "con lo consultado y quedan %s",
-                                PRESUPUESTO_BACKSTOP_S, pendientes[:3],
+                                _presupuesto, pendientes[:3],
                             )
                             # NO son "no disponibles": no se alcanzaron a consultar.
                             # Decirlo así sería mentir sobre el catálogo.
