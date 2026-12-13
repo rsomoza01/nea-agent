@@ -116,6 +116,16 @@ def test_el_titulo_no_anuncia_la_forma_que_el_aviso_niega():
         "   $1,60  |  Bs 1.503,29"
     )
     assert _titulo_sin_dosis_negada(texto).splitlines()[0] == "ACIDO FOLICO"
+    # La prosa del modelo también nombra la forma: no se le quita la palabra.
+    con_prosa = (
+        "⚠️ No tengo ACIDO FOLICO en gotas. Lo tengo en: inyectable, tabletas.\n\n"
+        "En gotas no lo manejo — lo más parecido que tengo es esto\n\n"
+        "ACIDO FOLICO GOTAS\n"
+        "💊 1. ACIDO FOLICO 5MG X30 TAB PLUSANDEX"
+    )
+    salida = _titulo_sin_dosis_negada(con_prosa)
+    assert "En gotas no lo manejo" in salida, salida
+    assert "\nACIDO FOLICO\n" in salida, salida
     # Si nada está negado, el título se queda como está.
     limpio = "OMEPRAZOL\n💊 1. OMEPRAZOL 20MG X 10CAP VO SAGA"
     assert _titulo_sin_dosis_negada(limpio).splitlines()[0] == "OMEPRAZOL"

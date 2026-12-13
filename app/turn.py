@@ -6905,6 +6905,12 @@ def _titulo_sin_forma_negada(texto: str) -> str:
         s = ln.strip()
         if not s or _RE_LINEA_DE_LISTA.search(s) or "no tengo" in s.lower():
             continue
+        # SOLO ENCABEZADOS. El aviso y la prosa del modelo pueden nombrar la forma («En gotas
+        # no lo manejo…») y quitarle la palabra dejaba la frase coja: «En  no lo manejo».
+        # Un encabezado es corto y va en mayúsculas.
+        letras = [c for c in s if c.isalpha()]
+        if len(s) > 60 or not letras or sum(c.isupper() for c in letras) / len(letras) < 0.8:
+            continue
         palabras = {
             _normalizar_tildes(p.lower())
             for p in re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]+", s)
