@@ -3330,7 +3330,15 @@ async def _tool_loop(
                         # (provider 36, Blanca Obando, 2026-12-13).
                         _term_ef = getattr(runtime, "corregido_a", None) or med
                         _ausente = _nucleo_ausente(_term_ef, prods) if prods else None
-                        if _ausente and _normalizar_tildes(_ausente.lower()) not in _VARIANTES_DE_MARCA:
+                        # Solo cuenta como «no lo tengo» una palabra de NOMBRE: una cifra
+                        # («vitamina c 1000») no es una marca ausente, y marcarla como no
+                        # disponible niega un producto que sí está.
+                        if (
+                            _ausente
+                            and not re.search(r"\d", _ausente)
+                            and len(_ausente) >= 4
+                            and _normalizar_tildes(_ausente.lower()) not in _VARIANTES_DE_MARCA
+                        ):
                             logger.info(
                                 "receta: '%s' no está en NINGUNO de los %d productos — se "
                                 "marca NO DISPONIBLE y no se listan otros",
