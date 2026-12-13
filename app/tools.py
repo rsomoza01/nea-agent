@@ -5147,6 +5147,22 @@ class ToolRuntime:
                 return familia, etiqueta
         return None, None
 
+    # LABORATORIOS QUE APARECEN AL FINAL DE CASI TODO TÍTULO.
+    #
+    # El modelo los devolvía como «marcas comerciales» de un principio activo
+    # (ácido fólico → ['Folacina', 'Foliamin', 'Folvite', 'Calox', 'Genven']) y al buscar
+    # 'Genven' en el catálogo entraba CUALQUIER producto de ese laboratorio: a la pregunta
+    # «¿tendrán ácido fólico jarabe?» el agente contestó «en jarabe tengo:
+    # CETIRIZINA 1MG/ML 60CC JBE GENVEN» — un antialérgico (provider 36, 2026-12-13).
+    _LABORATORIOS = {
+        "genven", "calox", "leti", "saga", "drotaca", "distrilab", "klinos", "valmorca",
+        "farmalab", "siegfried", "biotech", "laproff", "tiaris", "tiaras", "plusandex",
+        "rower", "bayer", "pfizer", "novartis", "roche", "mk", "gsk", "sanofi", "elea",
+        "pharmalab", "drotafarma", "drotasfar", "blue", "medical", "natural", "systems",
+        "elmor", "el", "mor", "farma", "sante", "la", "aless", "felirni", "genfar",
+        "tecnoquimicas", "chinoin", "lef", "lemery", "procap", "ifarbo", "elder",
+    }
+
     async def _marcas_comerciales_de(self, principio: str) -> list[str]:
         """Marcas comerciales conocidas de un principio activo (para buscarlas en catálogo).
 
@@ -5192,6 +5208,9 @@ class ToolRuntime:
             marca = palabras[0]
             if marca.lower() in {"marca", "generico", "genérico", "ejemplo", "para", "como"}:
                 continue
+            if marca.lower() in self._LABORATORIOS:
+                # Es un laboratorio, no una marca del fármaco.
+                continue
             if marca.lower() not in {m.lower() for m in marcas}:
                 marcas.append(marca)
         logger.info("marcas comerciales de '%s': %s", principio, marcas[:5])
@@ -5229,7 +5248,12 @@ class ToolRuntime:
             for p in data.get("products") or []:
                 titulo = _titulo_de_producto(p)
                 titulo_n = _normalizar_tildes(titulo.lower())
-                if _normalizar_tildes(marca.lower()) not in titulo_n:
+                # La marca se busca en el NOMBRE del producto y NO en el laboratorio que va al
+                # final del título: 'GENVEN' está en «CETIRIZINA 1MG/ML 60CC JBE GENVEN» pero
+                # eso no lo convierte en una presentación de ácido fólico.
+                _tokens_titulo = titulo_n.split()
+                _nombre_producto = " ".join(_tokens_titulo[:-1]) or titulo_n
+                if _normalizar_tildes(marca.lower()) not in _nombre_producto:
                     continue
                 if _FAMILIA_DE_FORMA.get(_etiqueta_de_forma(titulo) or "") != familia:
                     continue

@@ -1,0 +1,91 @@
+"""Una marca comercial NO es el laboratorio del final del título.
+
+Caso de origen (provider 36, 2026-12-13): la clienta preguntó
+
+    «Buenas tardes tendrán ácido fólico jarabe»
+
+y el agente contestó
+
+    ⚠️ No tengo ACIDO FOLICO en jarabe con ese nombre. En jarabe tengo:
+       CETIRIZINA 1MG/ML 60CC JBE GENVEN.
+
+La clienta: «Disculpe cetirizina no es un antialérgico… Q tiene q ver con el ácido fólico».
+
+Qué pasó: `_marcas_comerciales_de('acido folico')` devolvió
+['Folacina', 'Foliamin', 'Folvite', 'Calox', 'Genven'] — dos laboratorios colados como
+«marcas» — y la búsqueda de 'Genven' en el catálogo trajo cualquier producto de ese
+laboratorio. La comprobación de marca era un `in` sobre el título COMPLETO, así que «GENVEN»
+(que va al final de «CETIRIZINA 1MG/ML 60CC JBE GENVEN») pasaba el filtro.
+
+Reglas que se fijan aquí:
+  · un laboratorio conocido no es una marca comercial del fármaco;
+  · la marca tiene que aparecer en el NOMBRE del producto, no en el laboratorio del final.
+"""
+from __future__ import annotations
+
+import asyncio
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.tools import ToolRuntime  # noqa: E402
+
+
+class CrmMarcas:
+    """Devuelve los productos del catálogo que contengan el texto buscado."""
+
+    def __init__(self, catalogo: list[str]) -> None:
+        self.catalogo = catalogo
+        self.buscados: list[str] = []
+
+    async def get_products(self, provider_id: str, q: str = "", limit: int = 10) -> dict:
+        self.buscados.append(q)
+        encontrados = [
+            {"id": f"36_{i}", "nombre": t, "disponible": True}
+            for i, t in enumerate(self.catalogo)
+            if q.lower() in t.lower()
+        ]
+        return {"products": encontrados[:limit]}
+
+
+class LlmMarcas:
+    def __init__(self, respuesta: str) -> None:
+        self.respuesta = respuesta
+
+    async def complete(self, messages, tools=None):  # noqa: ANN001, ARG002
+        return SimpleNamespace(content=self.respuesta)
+
+
+def runtime(catalogo: list[str], marcas: str) -> ToolRuntime:
+    rt = object.__new__(ToolRuntime)
+    rt._ctx = SimpleNamespace(crm=CrmMarcas(catalogo), llm=LlmMarcas(marcas))
+    rt._provider_id_val = "36"
+    return rt
+
+
+def test_el_laboratorio_no_cuenta_como_marca_del_farmaco():
+    """El caso exacto de la clienta: 'Genven' no puede meter cetirizina."""
+    rt = runtime(
+        ["CETIRIZINA 1MG/ML 60CC JBE GENVEN", "ACIDO FOLICO 5MG X30 TAB PLUSANDEX"],
+        "Folacina\nGenven\nCalox",
+    )
+    dentro = asyncio.run(rt._marcas_en_la_forma("acido folico jarabe", ("liquida", "jarabe")))
+    assert dentro == [], f"un antialérgico no es ácido fólico: {dentro}"
+
+
+def test_una_marca_de_verdad_en_el_nombre_si_entra():
+    """El caso que motivó la función: metronidazol óvulos bajo la marca OVUMET."""
+    rt = runtime(["OVUMET 500MG X 10 OVU"], "Ovumet")
+    dentro = asyncio.run(rt._marcas_en_la_forma("metronidazol ovulos", ("vaginal", "óvulos")))
+    assert len(dentro) == 1
+    assert "OVUMET" in dentro[0]["nombre"]
+
+
+def test_las_marcas_comerciales_descartan_laboratorios():
+    rt = runtime([], "Folacina\nFoliamin\nFolvite\nCalox\nGenven")
+    marcas = asyncio.run(rt._marcas_comerciales_de("acido folico"))
+    assert "Calox" not in marcas
+    assert "Genven" not in marcas
+    assert marcas[:3] == ["Folacina", "Foliamin", "Folvite"]
