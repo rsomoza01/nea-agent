@@ -416,3 +416,31 @@ def test_compr_es_tableta_y_la_otra_forma_se_informa():
     assert [p["producto"][:6] for p in filtrados] == ["NITAZO", "NITAZO"]
     assert all("COMPR" in p["producto"] for p in filtrados)
     assert aviso == "ℹ️ También hay en suspensión."
+
+
+def test_aceite_de_ricino_no_lista_otros_aceites():
+    """«Aceite de ricino» devolvía tres aceites cualquiera bajo ese encabezado. La palabra
+    clave (ricino) no está en ninguno → no disponible, SIN lista (provider 36, 2026-12-13)."""
+    from app.tools import _nucleo_ausente, _VARIANTES_DE_MARCA
+
+    aceites = [
+        {"producto": "ACEITE DE COCO 250ML"},
+        {"producto": "ACEITE DE ALMENDRAS 120ML"},
+        {"producto": "ACEITE DE OLIVA 500ML"},
+    ]
+    ausente = _nucleo_ausente("aceite de ricino", aceites)
+    assert ausente == "ricino"                        # no es una variante comercial
+    assert ausente.lower() not in _VARIANTES_DE_MARCA
+    # «forte» sí es variante: ahí SÍ se ofrece el fármaco base
+    assert "forte" in _VARIANTES_DE_MARCA
+
+
+def test_nececito_no_es_un_medicamento_y_no_se_corrige_a_careta():
+    """«nececito» se buscaba como fármaco y el corrector de typos convertía «gotas carmen»
+    en «gotas CARETA» (provider 36, Blanca Obando, 2026-12-13)."""
+    from app.tools import _NUNCA_CORREGIR_A, _termino_es_medicamento_plausible
+
+    assert _termino_es_medicamento_plausible("nececito") is False
+    assert _termino_es_medicamento_plausible("omeprazol") is True
+    # la careta sigue siendo buscable (se vende en la farmacia), pero nunca es una corrección
+    assert "careta" in _NUNCA_CORREGIR_A

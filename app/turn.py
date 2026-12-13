@@ -49,6 +49,7 @@ from app.state import (
 )
 from app.tools import (
     _es_solo_dosis,
+    _VARIANTES_DE_MARCA,
     _etiqueta_de_forma,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
@@ -3345,10 +3346,26 @@ async def _tool_loop(
                             _term_ef = getattr(runtime, "corregido_a", None) or med
                             _ausente = _nucleo_ausente(_term_ef, prods)
                             if _ausente:
+                                # LA PALABRA CLAVE NO ESTÁ: NO SE LISTAN OTROS.
+                                #
+                                # «Aceite de ricino» devolvía tres ACEITES cualquiera bajo ese
+                                # encabezado. El cliente pidió ricino, no un aceite: si esa
+                                # palabra no está en ningún producto, el medicamento NO está y
+                                # se dice, sin lista (provider 36, Blanca Obando, 2026-12-13).
+                                # Solo se ofrece el resto cuando lo ausente es una VARIANTE
+                                # comercial («analper forte» → ANALPER, «hepafol b12»).
                                 logger.info(
                                     "receta: '%s' no está en NINGUNO de los %d productos "
                                     "— aviso 'no lo tengo'", _ausente, len(prods),
                                 )
+                                if _normalizar_tildes(_ausente.lower()) not in _VARIANTES_DE_MARCA:
+                                    if _term_ef.strip().upper() not in no_disponibles:
+                                        no_disponibles.append(_term_ef.strip().upper())
+                                    logger.info(
+                                        "receta: '%s' no es una variante — se marca NO "
+                                        "DISPONIBLE y no se listan otros", _term_ef,
+                                    )
+                                    continue
                                 _av = _aviso_no_lo_tengo(_term_ef, _ausente)
                                 _clave = titulo.strip().upper()
                                 avisos[_clave] = (
@@ -6731,6 +6748,14 @@ def _con_aviso_de_equivalencias(texto: str, runtime: Any) -> str:
     """
     avisos = [a for a in (getattr(runtime, "avisos_equivalencias", None) or []) if a]
     if not texto or not avisos:
+        return texto
+    # EN UNA CONSULTA DE VARIOS MEDICAMENTOS, LA NOTA SOBRA.
+    #
+    # «ℹ️ De X el catálogo tiene N presentaciones» es útil cuando el cliente pregunta por UN
+    # medicamento; en una lista de seis enreda y alarga (Blanca Obando, provider 36,
+    # 2026-12-13: «no debe indicar mostrar más presentaciones, enreda más la consulta»).
+    if texto.count("💊") >= 2:
+        logger.info("aviso de presentaciones: la respuesta es multi-medicamento — no se añade")
         return texto
     # La misma nota llega dos veces si el turno buscó «CITRATO DE MAGNESIO 500 MG» y
     # «CITRATO MAGNESIO 500MG»: se compara sin dosis ni tildes.

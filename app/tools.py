@@ -564,6 +564,8 @@ _MULETILLAS_CONVERSACION = {
     "osea", "sea", "decir", "digo", "digamos",
     # verbos copulativos y de necesidad
     "ser", "es", "son", "era", "sera", "seria", "necesito", "necesita", "necesitaba",
+    # Grafías reales de WhatsApp: 'nececito' se buscaba como fármaco.
+    "nececito", "nesesito", "nesecito", "nesecitaria", "ocupo", "requiero",
     "quiero", "quiere", "quisiera", "puede", "puedes", "podria", "podrias", "debe",
     # mira / ver
     "ver", "aver", "ve", "vea", "veamos", "mira", "mire", "fijate", "revisa", "si",
@@ -940,6 +942,16 @@ _ATRIBUTOS_NO_PRODUCTO = frozenset({
     "normal", "extra", "fuerte", "suave", "humectante", "hidratante", "nutritivo",
     "anticaspa", "antifrizz", "frizz", "brillo", "suavidad", "crecimiento",
 })
+
+
+# PALABRAS HACIA LAS QUE NUNCA SE «CORRIGE»: una careta no es un medicamento, pero sí puede
+# venderse en la farmacia, así que sigue siendo buscable. Lo que NO puede pasar es que el
+# corrector de typos convierta un fármaco en una careta («gotas carmen» → «gotas CARETA»,
+# provider 36, Blanca Obando, 2026-12-13).
+_NUNCA_CORREGIR_A = frozenset(
+    {"careta", "caretas", "visera", "viseras", "protector", "facial", "juguete",
+     "juguetes", "pilas", "pañal", "panal", "panales", "pañales"}
+)
 
 # VÍA DE ADMINISTRACIÓN — NO ES UN MEDICAMENTO.
 #
@@ -4569,6 +4581,11 @@ class ToolRuntime:
                 # Sus casos documentados siguen pasando: 'hidrocoticida' →
                 # 'hidroclorotiazida' (prefijo 6) y 'cardevidol' → 'carvedilol' (3).
                 and correccion_creible(nucleo_typo, token_ok)
+                # Y NO SE «CORRIGE» HACIA ALGO QUE NO ES UN MEDICAMENTO. «gotas carmen» se
+                # recuperó como «gotas CARETA» (ratio 0.667) y el agente buscó una careta en
+                # el catálogo de medicamentos (provider 36, Blanca Obando, 2026-12-13).
+                and token_ok.lower() not in _NUNCA_CORREGIR_A
+                and token_ok.lower() not in _MULETILLAS_CONVERSACION
             ):
                 term_corregido = (
                     f"{prefijo_typo} {token_ok}".strip() if prefijo_typo else token_ok
