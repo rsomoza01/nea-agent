@@ -2723,6 +2723,9 @@ class ToolRuntime:
         # Dosis que pidió el cliente en ESTA búsqueda: el turno la usa para anteponer el
         # aviso «no tengo de 5 mg, lo tengo en 10 mg» si el modelo se lo calla.
         self.dosis_pedida_turno = ""
+        # Cuántos medicamentos trae la consulta (lo pone el backstop de receta). Con tres o
+        # más se ahorran llamadas al CRM: las respuestas largas agotan el presupuesto.
+        self.medicamentos_del_turno = 0
         # «No tengo ANALPER FORTE. De ANALPER tengo:» — cuando se ofrece el fármaco solo.
         # OJO: el reset va en el bloque de INICIO de la búsqueda, no al final (allí borraba
         # el aviso que se acababa de calcular).
