@@ -3115,6 +3115,9 @@ async def _tool_loop(
                             # Decirlo así sería mentir sobre el catálogo.
                             sin_consultar = [p for p in pendientes]
                             break
+                        # RELOJ POR MEDICAMENTO: 8 s para buscarlo. Si se pasa, no se gastan
+                        # rescates con LLM (cada uno suma 6-17 s y el cliente espera).
+                        runtime.deadline_medicamento = time.monotonic() + 8.0
                         clave_med = _clave_busqueda(med)
                         if clave_med in runtime.busquedas_previas:
                             # Ya se consultó en ESTE turno (el LLM lo buscó hace un

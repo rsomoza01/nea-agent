@@ -11,6 +11,7 @@ import difflib
 import unicodedata
 import logging
 import re
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -2726,6 +2727,8 @@ class ToolRuntime:
         # Cuántos medicamentos trae la consulta (lo pone el backstop de receta). Con tres o
         # más se ahorran llamadas al CRM: las respuestas largas agotan el presupuesto.
         self.medicamentos_del_turno = 0
+        # Reloj por medicamento: pasado este instante no se gastan rescates caros (LLM).
+        self.deadline_medicamento: float | None = None
         # «No tengo ANALPER FORTE. De ANALPER tengo:» — cuando se ofrece el fármaco solo.
         # OJO: el reset va en el bloque de INICIO de la búsqueda, no al final (allí borraba
         # el aviso que se acababa de calcular).
@@ -3513,6 +3516,21 @@ class ToolRuntime:
         if re.search(r"\d", crudo) and not re.search(r"\d", inferido):
             return None  # el crudo traía dosis y el inferido la perdería
         return inferido
+
+    def _rescates_caros_permitidos(self) -> bool:
+        """¿Se pueden gastar los rescates caros (LLM / variantes) en este medicamento?
+
+        Con CUATRO o más medicamentos en la consulta el cliente espera una respuesta, no una
+        investigación: cada rescate con LLM suma 6-17 s y un turno de diez medicamentos se iba a
+        tres minutos (Blanca Obando, provider 36, 2026-12-13). En listas largas se responde con
+        lo que dé la búsqueda directa.
+        """
+        if int(getattr(self, "medicamentos_del_turno", 0) or 0) >= 4:
+            return False
+        limite = getattr(self, "deadline_medicamento", None)
+        if limite is not None and time.monotonic() > limite:
+            return False
+        return True
 
     def _dosis_es_ambigua(self) -> bool:
         """¿La dosis que acaba de dar el cliente puede ser de VARIOS medicamentos?
@@ -4533,7 +4551,13 @@ class ToolRuntime:
             # reformula la consulta. El término encontrado se guarda como
             # `last_term` para que el refinamiento posterior ("de 500 mg") siga
             # funcionando sobre la grafía correcta.
-            for variante in _variantes_typo(nombre):
+            _variantes = _variantes_typo(nombre) if self._rescates_caros_permitidos() else []
+            if not _variantes and not self._rescates_caros_permitidos():
+                logger.info(
+                    "buscar_medicamento: '%s' — sin rescates (consulta de varios medicamentos)",
+                    nombre,
+                )
+            for variante in _variantes:
                 data_v = await self._ctx.crm.get_products(
                     self._provider_id, q=variante, limit=20
                 )
@@ -4625,7 +4649,9 @@ class ToolRuntime:
             alternativas: list[dict[str, Any]] = []
             if _termino_es_medicamento_plausible(nombre):
                 alternativas = _dedupe_por_nombre(
-                    await self._buscar_por_principio_activo(nombre)
+                    (await self._buscar_por_principio_activo(nombre))
+                    if self._rescates_caros_permitidos()
+                    else []
                 )
             if alternativas:
                 self.med_not_found = False
@@ -4957,7 +4983,11 @@ class ToolRuntime:
             # La forma pedida no está con ese nombre, pero puede estar bajo una MARCA
             # ('metronidazol óvulos' → OVUMET 500MG X 10OVU). Se suman esas
             # presentaciones y el aviso dice de dónde salen.
-            por_marca = await self._marcas_en_la_forma(nombre, self._forma_del_pedido(nombre))
+            por_marca = (
+                await self._marcas_en_la_forma(nombre, self._forma_del_pedido(nombre))
+                if self._rescates_caros_permitidos()
+                else []
+            )
             if por_marca:
                 familia_ped, etiqueta_ped = self._forma_del_pedido(nombre)
                 droga = _termino_sin_forma(nombre).upper()
