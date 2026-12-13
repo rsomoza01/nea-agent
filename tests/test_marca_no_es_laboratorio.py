@@ -59,6 +59,9 @@ class LlmMarcas:
 
 
 def runtime(catalogo: list[str], marcas: str) -> ToolRuntime:
+    # La caché de marcas es de CLASE (compartida entre turnos): se limpia para que cada
+    # test vea su propio catálogo y su propio modelo, no el del test anterior.
+    ToolRuntime._marcas_cache.clear()
     rt = object.__new__(ToolRuntime)
     rt._ctx = SimpleNamespace(crm=CrmMarcas(catalogo), llm=LlmMarcas(marcas))
     rt._provider_id_val = "36"
