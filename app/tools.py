@@ -5160,6 +5160,14 @@ class ToolRuntime:
                 return familia, etiqueta
         return None, None
 
+    # CACHÉ DE MARCAS POR PRINCIPIO, COMPARTIDA ENTRE TURNOS.
+    #
+    # El modelo no contestaba en 4 s y el turno pagaba la espera en cada búsqueda
+    # («ácido fólico jarabe» y luego «ácido fólico gotas»: 7 s + 6 s en el mismo turno).
+    # Las marcas de un principio activo no cambian de un turno a otro: se guardan una hora.
+    _MARCAS_TTL_S = 3600
+    _marcas_cache: dict[str, tuple[float, list[str]]] = {}
+
     # LABORATORIOS QUE APARECEN AL FINAL DE CASI TODO TÍTULO.
     #
     # El modelo los devolvía como «marcas comerciales» de un principio activo
@@ -5193,6 +5201,10 @@ class ToolRuntime:
             self.marcas_principio = cache_marcas
         if principio in cache_marcas:
             return list(cache_marcas[principio])
+        guardadas = self._marcas_cache.get(principio)
+        if guardadas and time.monotonic() - guardadas[0] < self._MARCAS_TTL_S:
+            cache_marcas[principio] = list(guardadas[1])
+            return list(guardadas[1])
         try:
             # TOPE DE 4 s: esta consulta es un extra (buscar el fármaco bajo una marca
             # comercial) y costaba 9 s de los 31 s de una pregunta de UN medicamento
@@ -5215,11 +5227,11 @@ class ToolRuntime:
                 ],
                     tools=None,
                 ),
-                timeout=4.0,
+                timeout=2.5,
             )
             crudo = (reply.content or "").strip()
         except asyncio.TimeoutError:
-            logger.info("marcas de '%s': el modelo no contestó en 4 s — se sigue sin marcas", principio)
+            logger.info("marcas de '%s': el modelo no contestó en 2,5 s — se sigue sin marcas", principio)
             cache_marcas[principio] = []
             return []
         except Exception as exc:  # noqa: BLE001
@@ -5246,6 +5258,7 @@ class ToolRuntime:
                 marcas.append(marca)
         logger.info("marcas comerciales de '%s': %s", principio, marcas[:5])
         cache_marcas[principio] = marcas[:5]
+        self._marcas_cache[principio] = (time.monotonic(), marcas[:5])
         return marcas[:5]
 
     async def _marcas_en_la_forma(
