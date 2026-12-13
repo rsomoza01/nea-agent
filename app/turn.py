@@ -3322,6 +3322,23 @@ async def _tool_loop(
                         # completa). Se inyecta el de la búsqueda.
                         if aviso_forma_receta and titulo.upper() not in avisos:
                             avisos[titulo.upper()] = aviso_forma_receta
+                        # ── ¿PIDIÓ ALGO QUE NO TENGO? ────────────────────────────────────
+                        #
+                        # Va ANTES de agregar el grupo: si la palabra clave no está en
+                        # ningún producto, el medicamento NO está y el grupo no debe
+                        # listarse. «Aceite de ricino» mostraba tres aceites cualquiera
+                        # (provider 36, Blanca Obando, 2026-12-13).
+                        _term_ef = getattr(runtime, "corregido_a", None) or med
+                        _ausente = _nucleo_ausente(_term_ef, prods) if prods else None
+                        if _ausente and _normalizar_tildes(_ausente.lower()) not in _VARIANTES_DE_MARCA:
+                            logger.info(
+                                "receta: '%s' no está en NINGUNO de los %d productos — se "
+                                "marca NO DISPONIBLE y no se listan otros",
+                                _ausente, len(prods),
+                            )
+                            if _term_ef.strip().upper() not in no_disponibles:
+                                no_disponibles.append(_term_ef.strip().upper())
+                            continue
                         if prods:
                             # el 3.er elemento es el nombre que escribió el cliente:
                             # `_formatear_receta` lo usa para decir «de GESLUTIN los
@@ -3336,41 +3353,6 @@ async def _tool_loop(
                             )
                             if _avisos_titulo:
                                 avisos[titulo.strip().upper()] = _avisos_titulo
-                            # ¿PIDIÓ ALGO QUE NO TENGO? El motor del catálogo se cae al OR
-                            # cuando la búsqueda exacta no da nada, así que una marca que no
-                            # existe desaparece en SILENCIO y el cliente recibe otras marcas
-                            # bajo el título de lo que pidió. Se comprueba sobre el término
-                            # EFECTIVO (el corregido, si hubo corrección): así 'acido
-                            # acetalicio' no avisa, porque la corrección a acetilsalicílico
-                            # sí está en los productos devueltos.
-                            _term_ef = getattr(runtime, "corregido_a", None) or med
-                            _ausente = _nucleo_ausente(_term_ef, prods)
-                            if _ausente:
-                                # LA PALABRA CLAVE NO ESTÁ: NO SE LISTAN OTROS.
-                                #
-                                # «Aceite de ricino» devolvía tres ACEITES cualquiera bajo ese
-                                # encabezado. El cliente pidió ricino, no un aceite: si esa
-                                # palabra no está en ningún producto, el medicamento NO está y
-                                # se dice, sin lista (provider 36, Blanca Obando, 2026-12-13).
-                                # Solo se ofrece el resto cuando lo ausente es una VARIANTE
-                                # comercial («analper forte» → ANALPER, «hepafol b12»).
-                                logger.info(
-                                    "receta: '%s' no está en NINGUNO de los %d productos "
-                                    "— aviso 'no lo tengo'", _ausente, len(prods),
-                                )
-                                if _normalizar_tildes(_ausente.lower()) not in _VARIANTES_DE_MARCA:
-                                    if _term_ef.strip().upper() not in no_disponibles:
-                                        no_disponibles.append(_term_ef.strip().upper())
-                                    logger.info(
-                                        "receta: '%s' no es una variante — se marca NO "
-                                        "DISPONIBLE y no se listan otros", _term_ef,
-                                    )
-                                    continue
-                                _av = _aviso_no_lo_tengo(_term_ef, _ausente)
-                                _clave = titulo.strip().upper()
-                                avisos[_clave] = (
-                                    f"{avisos[_clave]}\n{_av}" if _clave in avisos else _av
-                                )
                             # ¿EL CLIENTE PIDIÓ AGREGARLO? ("le agregas 3 cajas de
                             # glymar de 4 MG"). Solo se añade si (a) lo pidió con un
                             # verbo de agregar, (b) dijo CUÁNTAS unidades y (c) hay UN
