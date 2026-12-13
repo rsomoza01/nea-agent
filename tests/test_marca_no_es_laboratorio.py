@@ -83,6 +83,25 @@ def test_una_marca_de_verdad_en_el_nombre_si_entra():
     assert "OVUMET" in dentro[0]["nombre"]
 
 
+def test_no_se_refina_hacia_una_forma_ya_negada():
+    """Si ya se dijo «no tengo ácido fólico en jarabe», no se insiste con «gotas jarabe».
+
+    Caso de origen (provider 36, 2026-12-13): tras negar el jarabe, el turno siguiente forzó
+    `buscar_medicamento('acido folico gotas jarabe')` y volvió a negar lo mismo.
+    """
+    from types import SimpleNamespace
+
+    from app.turn import _pide_forma_ya_negada
+
+    rt = SimpleNamespace(formas_negadas={"liquida"})
+    assert _pide_forma_ya_negada("ácido fólico gotas jarabe", rt) is True
+    assert _pide_forma_ya_negada("ácido fólico jarabe", rt) is True
+    # La dosis y otra forma sí se refinan: solo se corta lo ya negado.
+    assert _pide_forma_ya_negada("ácido fólico 10 mg", rt) is False
+    assert _pide_forma_ya_negada("ácido fólico tabletas", rt) is False
+    assert _pide_forma_ya_negada("ácido fólico jarabe", SimpleNamespace(formas_negadas=set())) is False
+
+
 def test_las_marcas_comerciales_descartan_laboratorios():
     rt = runtime([], "Folacina\nFoliamin\nFolvite\nCalox\nGenven")
     marcas = asyncio.run(rt._marcas_comerciales_de("acido folico"))

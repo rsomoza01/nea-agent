@@ -51,6 +51,7 @@ from app.tools import (
     _es_solo_dosis,
     _VARIANTES_DE_MARCA,
     _etiqueta_de_forma,
+    _FAMILIA_DE_FORMA,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
     ToolRuntime,
@@ -2865,6 +2866,10 @@ async def _tool_loop(
                 # 'gotas' es una FORMA, así que el mensaje pasaba por refinamiento; pero
                 # 'airfen' es un fármaco nuevo y manda.
                 and not _trae_medicamento_propio(user_text, runtime.last_term)
+                # LA FORMA YA SE NEGÓ: si en este mismo turno se dijo «no tengo ácido fólico
+                # en jarabe», volver a buscar 'acido folico gotas jarabe' es repetirle al
+                # cliente lo que acaba de leer. Se corta aquí.
+                and not _pide_forma_ya_negada(user_text, runtime)
             ):
                 # Solo el refinamiento (mg/presentación), NO el user_text completo:
                 # "tienes acido folico de 10 mg" → "10 mg" (sin verbos ni duplicar
@@ -6182,6 +6187,33 @@ def _termino_sin_envase(termino: str, env: str) -> str:
         return termino
     limpio = re.sub(rf"\s+0*{re.escape(env)}\s*$", "", termino.strip())
     return limpio or termino
+
+
+def _pide_forma_ya_negada(user_text: str, runtime) -> bool:
+    """¿El cliente pide una forma que el agente YA dijo que no tiene en este turno?
+
+    Caso de origen (provider 36, 2026-12-13): preguntó «ácido fólico jarabe», se le contestó
+    «No tengo ACIDO FOLICO en jarabe. Lo tengo en: inyectable, tabletas», y al volver a
+    escribir el agente salió a buscar «ácido fólico gotas» y «ácido fólico gotas jarabe»,
+    negando por tercera vez lo mismo. Cuando la forma ya está negada, el refinamiento no se
+    fuerza: se responde con lo que sí hay.
+    """
+    negadas = getattr(runtime, "formas_negadas", None)
+    if not negadas:
+        return False
+    texto = (user_text or "").lower()
+    for familia in negadas:
+        # Las palabras que nombran cada familia (jarabe, gotas, solución…).
+        for etiqueta, fam in _FAMILIA_DE_FORMA.items():
+            if fam != familia:
+                continue
+            if etiqueta and etiqueta in texto:
+                logger.info(
+                    "refinamiento: '%s' pide una forma ya negada (%s) — no se insiste",
+                    user_text.strip()[:40], etiqueta,
+                )
+                return True
+    return False
 
 
 def _trae_medicamento_propio(user_text: str, last_term: str) -> bool:

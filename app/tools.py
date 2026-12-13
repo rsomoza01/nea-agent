@@ -7,6 +7,7 @@ turno.
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import unicodedata
 import logging
@@ -2729,6 +2730,11 @@ class ToolRuntime:
         self.medicamentos_del_turno = 0
         # Reloj por medicamento: pasado este instante no se gastan rescates caros (LLM).
         self.deadline_medicamento: float | None = None
+        # FAMILIAS DE FORMA YA NEGADAS en el turno («no tengo ácido fólico en jarabe»).
+        # El backstop de refinamiento insistía: el cliente preguntaba por jarabe, se le
+        # decía que no había, y el turno siguiente forzaba 'acido folico gotas jarabe'
+        # volviendo a negar lo mismo (provider 36, 2026-12-13).
+        self.formas_negadas: set[str] = set()
         # «No tengo ANALPER FORTE. De ANALPER tengo:» — cuando se ofrece el fármaco solo.
         # OJO: el reset va en el bloque de INICIO de la búsqueda, no al final (allí borraba
         # el aviso que se acababa de calcular).
@@ -5003,6 +5009,13 @@ class ToolRuntime:
                     "buscar_medicamento: '%s' — %d presentación(es) de la forma pedida "
                     "encontradas por marca", nombre, len(por_marca),
                 )
+            _fam_neg, _etq_neg = self._forma_del_pedido(nombre)
+            if _fam_neg and _etq_neg and "no tengo" in self.aviso_forma.lower():
+                self.formas_negadas.add(_fam_neg)
+                logger.info(
+                    "buscar_medicamento: '%s' — forma '%s' queda como no disponible en el turno",
+                    nombre, _etq_neg,
+                )
             logger.info(
                 "buscar_medicamento: '%s' — %d productos tras acotar a la forma · %s",
                 nombre, len(products), self.aviso_forma,
@@ -5173,8 +5186,20 @@ class ToolRuntime:
         principio = (principio or "").strip().lower()
         if len(principio) < 4:
             return []
+        # CACHÉ POR PRINCIPIO: una sola consulta al modelo por fármaco en el turno.
+        cache_marcas = getattr(self, "marcas_principio", None)
+        if cache_marcas is None:
+            cache_marcas = {}
+            self.marcas_principio = cache_marcas
+        if principio in cache_marcas:
+            return list(cache_marcas[principio])
         try:
-            reply = await self._ctx.llm.complete(
+            # TOPE DE 4 s: esta consulta es un extra (buscar el fármaco bajo una marca
+            # comercial) y costaba 9 s de los 31 s de una pregunta de UN medicamento
+            # («ácido fólico jarabe», provider 36, 2026-12-13). Si el modelo no contesta a
+            # tiempo se sigue sin marcas: el aviso de formas ya está dado.
+            reply = await asyncio.wait_for(
+                self._ctx.llm.complete(
                 [
                     {
                         "role": "user",
@@ -5188,9 +5213,15 @@ class ToolRuntime:
                         ),
                     }
                 ],
-                tools=None,
+                    tools=None,
+                ),
+                timeout=4.0,
             )
             crudo = (reply.content or "").strip()
+        except asyncio.TimeoutError:
+            logger.info("marcas de '%s': el modelo no contestó en 4 s — se sigue sin marcas", principio)
+            cache_marcas[principio] = []
+            return []
         except Exception as exc:  # noqa: BLE001
             logger.warning("marcas de '%s': el LLM falló (%s)", principio, exc)
             return []
@@ -5214,6 +5245,7 @@ class ToolRuntime:
             if marca.lower() not in {m.lower() for m in marcas}:
                 marcas.append(marca)
         logger.info("marcas comerciales de '%s': %s", principio, marcas[:5])
+        cache_marcas[principio] = marcas[:5]
         return marcas[:5]
 
     async def _marcas_en_la_forma(
