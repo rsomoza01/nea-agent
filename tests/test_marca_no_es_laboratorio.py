@@ -105,6 +105,22 @@ def test_no_se_refina_hacia_una_forma_ya_negada():
     assert _pide_forma_ya_negada("ácido fólico jarabe", SimpleNamespace(formas_negadas=set())) is False
 
 
+def test_el_titulo_no_anuncia_la_forma_que_el_aviso_niega():
+    """«ACIDO FOLICO JARABE» sobre una lista de tabletas es contradictorio."""
+    from app.turn import _titulo_sin_dosis_negada
+
+    texto = (
+        "ACIDO FOLICO JARABE\n"
+        "⚠️ No tengo ACIDO FOLICO en jarabe. Lo tengo en: inyectable, tabletas.\n"
+        "💊 1. ACIDO FOLICO 5MG X30 TAB PLUSANDEX\n"
+        "   $1,60  |  Bs 1.503,29"
+    )
+    assert _titulo_sin_dosis_negada(texto).splitlines()[0] == "ACIDO FOLICO"
+    # Si nada está negado, el título se queda como está.
+    limpio = "OMEPRAZOL\n💊 1. OMEPRAZOL 20MG X 10CAP VO SAGA"
+    assert _titulo_sin_dosis_negada(limpio).splitlines()[0] == "OMEPRAZOL"
+
+
 def test_las_marcas_comerciales_descartan_laboratorios():
     rt = runtime([], "Folacina\nFoliamin\nFolvite\nCalox\nGenven")
     marcas = asyncio.run(rt._marcas_comerciales_de("acido folico"))

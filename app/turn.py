@@ -6871,8 +6871,55 @@ def _con_confirmacion_carrito(texto: str, runtime: Any) -> str:
 
 
 def _titulo_sin_dosis_negada(texto: str) -> str:
-    """Encabezado sin la dosis negada y sin el número que ningún producto tiene."""
-    return _titulo_sin_numero_ausente(_titulo_sin_dosis_negada_base(texto))
+    """Encabezado sin la forma negada, sin la dosis negada y sin números que no existen."""
+    return _titulo_sin_numero_ausente(
+        _titulo_sin_forma_negada(_titulo_sin_dosis_negada_base(texto))
+    )
+
+
+# «No tengo ACIDO FOLICO en jarabe» / «No tengo de 5 mg. Lo tengo en: …»
+_RE_AVISO_FORMA_NEGADA = re.compile(
+    r"no tengo[^\n]*?\ben\s+(jarabe|gotas|suspensi[oó]n|crema|óvulos|ovulos|supositorios|"
+    r"inyectable|tabletas|comprimidos|c[aá]psulas|ampollas|jbe|soluc[ií]on|gel|pomada|"
+    r"polvo|sobres?|parches?)\b",
+    re.IGNORECASE,
+)
+
+
+def _titulo_sin_forma_negada(texto: str) -> str:
+    """Quita del encabezado la FORMA que el mensaje acaba de negar.
+
+    Caso real (provider 36, 2026-12-13):
+        ACIDO FOLICO JARABE
+        ⚠️ No tengo ACIDO FOLICO en jarabe. Lo tengo en: inyectable, tabletas.
+        💊 1. ACIDO FOLICO 5MG X30 TAB PLUSANDEX
+    El título anunciaba un jarabe que la lista no tiene; lo coherente es «ACIDO FOLICO».
+    """
+    if not texto:
+        return texto
+    avisos = {m.group(1).lower() for m in _RE_AVISO_FORMA_NEGADA.finditer(texto)}
+    if not avisos:
+        return texto
+    lineas = texto.splitlines()
+    for i, ln in enumerate(lineas):
+        s = ln.strip()
+        if not s or _RE_LINEA_DE_LISTA.search(s) or "no tengo" in s.lower():
+            continue
+        palabras = {
+            _normalizar_tildes(p.lower())
+            for p in re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]+", s)
+        }
+        # `_normalizar_tildes` NO baja a minúsculas: se normaliza el aviso también.
+        if not any(_normalizar_tildes(a.lower()) in palabras for a in avisos):
+            continue
+        for forma in avisos:
+            s = re.sub(rf"\b{re.escape(forma)}\b", "", s, flags=re.IGNORECASE)
+        nuevo = re.sub(r"\s{2,}", " ", s).strip(" -–,:.*")
+        if nuevo and nuevo != ln.strip():
+            logger.info("título sin forma negada: %r → %r", ln.strip()[:36], nuevo[:36])
+            lineas[i] = nuevo
+        return "\n".join(lineas)
+    return texto
 
 
 def _titulo_sin_dosis_negada_base(texto: str) -> str:
