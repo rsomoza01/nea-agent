@@ -5302,6 +5302,22 @@ class ToolRuntime:
                         + self.auto_agregado_texto
                     ),
                 }
+        # El PROPÓSITO también puede venir solo en el mensaje del cliente: la capa de
+        # comprensión devuelve el término ya limpio ('aceite') y sin esto no hay forma de
+        # saber para qué lo quiere.
+        if products and not self.proposito_pedido and self.texto_cliente:
+            _txt_limpio, _prop_cliente = _sin_proposito(self.texto_cliente)
+            _base_txt = (_termino_sin_forma(nombre) or nombre).strip().lower()
+            if (
+                _prop_cliente
+                and _base_txt in _BASES_GENERICAS
+                and _base_txt in _normalizar_tildes(_txt_limpio.lower())
+            ):
+                self.proposito_pedido = _prop_cliente
+                logger.info(
+                    "buscar_medicamento: '%s' — el cliente lo quiere «%s»",
+                    nombre, _prop_cliente,
+                )
         # «Aceite para hacer crecer el cabello»: si la base es un sustantivo genérico y el
         # cliente pidió un PROPÓSITO que el catálogo no cubre, no se listan productos
         # cualesquiera de esa base.
