@@ -1631,6 +1631,8 @@ async def run_turn(
         # Y si se muestran menos presentaciones de las que el catálogo tiene, se dice.
         clean = _con_aviso_de_equivalencias(clean, runtime)
         clean = _sin_unicidad_contradicha(clean, runtime)
+        # Si la lista es la MISMA que el cliente acaba de ver, no se le pega otra vez.
+        clean = _sin_lista_repetida(clean, runtime)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
         clean = _sin_equivalencia_inventada(clean, runtime)
         # AGREGADO AL CARRITO + MENÚ DE ENTREGA EN EL MISMO TURNO.
@@ -7049,6 +7051,59 @@ def _sin_unicidad_contradicha(texto: str, runtime: Any) -> str:
         return texto
     salida = "\n".join(conservadas)
     return re.sub(r"\n{3,}", "\n\n", salida).strip()
+
+
+def _sin_lista_repetida(texto: str, runtime: Any) -> str:
+    """No volver a pegar la lista que el cliente acaba de ver.
+
+    Caso real (provider 36, 2026-12-14): el cliente pidió MADECASSOL y ACICLOVIR y recibió
+    cuatro presentaciones de aciclovir; luego escribió «De este no hay, quiero aciclovir
+    200 mg/5 ml para 60 ml suspensión» y el agente **repitió la misma lista de cuatro
+    productos** con tres avisos encima. Un humano dice «esa suspensión no la tengo; lo que
+    hay es lo mismo que ya te mostré».
+
+    Se compara por clave de producto (nombre normalizado) contra lo que se mostró en el
+    turno anterior; si TODA la lista es repetida, se quita y se deja una línea que avanza.
+    """
+    if not texto:
+        return texto
+    previas = getattr(runtime, "opciones_previas_turno", None) or []
+    if not previas:
+        return texto
+    claves_previas = {_clave_producto(p) for p in previas if isinstance(p, dict)}
+    if not claves_previas:
+        return texto
+    lineas = texto.splitlines()
+    idx_lista = [i for i, ln in enumerate(lineas) if _RE_LINEA_DE_LISTA.search(ln.strip())]
+    if len(idx_lista) < 2:
+        return texto
+    titulos: list[str] = []
+    for i in idx_lista:
+        m = re.match(r"^\s*💊\s*\d+\.\s*(.+)$", lineas[i].strip())
+        if m:
+            titulos.append(m.group(1).strip())
+    if len(titulos) < 2:
+        return texto
+    ya_vistos = sum(
+        1 for t in titulos if _clave_producto({"producto": t}) in claves_previas
+    )
+    if ya_vistos < len(titulos):
+        return texto  # hay algo nuevo: la lista se queda
+    # Toda la lista es repetida: fuera las líneas de producto y sus precios.
+    fuera = set(idx_lista)
+    for i in idx_lista:
+        if i + 1 < len(lineas) and re.search(r"\$\s*\d", lineas[i + 1]):
+            fuera.add(i + 1)
+    quedan = [ln for i, ln in enumerate(lineas) if i not in fuera]
+    nombres = " · ".join(t.split(" X ")[0][:40] for t in titulos[:4])
+    nota = (
+        "ℹ️ Son las mismas presentaciones que ya te mostré"
+        + (f" ({nombres})" if nombres else "")
+        + ", así que no te repito la lista. ¿Te sirve alguna de esas?"
+    )
+    logger.info("respuesta: la lista es la del turno anterior — no se repite (%d)", len(titulos))
+    limpio = "\n".join(quedan).strip()
+    return (limpio + "\n\n" + nota).strip() if limpio else nota
 
 
 def _con_aviso_de_equivalencias(texto: str, runtime: Any) -> str:
