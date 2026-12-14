@@ -3508,6 +3508,45 @@ async def _tool_loop(
                                 "— no se repite la lista", grupos[-1][0],
                             )
                             grupos.pop()
+
+                            return None  # turno atendido
+                    # ── NO HAY NADA NUEVO QUE MOSTRAR ────────────────────────────────
+                    # El cliente pidió una presentación que no existe y lo único que hay
+                    # es lo que ya vio: se le dice eso, sin volver a pegar la lista.
+                    if not grupos and ya_mostrados:
+                        _nombres_prev = [
+                            str(p.get("producto") or p.get("nombre") or "").split(" X ")[0][:44]
+                            for p in (getattr(runtime, "opciones_previas_turno", None) or [])
+                        ][:4]
+                        _partes = [
+                            a for a in avisos.values() if a
+                        ] or [f"⚠️ No tengo {', '.join(ya_mostrados)} como lo pides."]
+                        _cuerpo = " ".join(dict.fromkeys(_partes))
+                        _cuerpo += (
+                            f"\n\nDe {', '.join(ya_mostrados)} ya te mostré lo que "
+                            "tengo"
+                            + (f": {' · '.join(_nombres_prev)}" if _nombres_prev else "")
+                            + ". ¿Te sirve alguna de esas presentaciones?"
+                        )
+                        if no_disponibles:
+                            _cuerpo = (
+                                "⚠️ No disponibles en el catálogo: "
+                                + ", ".join(m.upper() for m in no_disponibles)
+                                + "\n\n" + _cuerpo
+                            )
+                        logger.info(
+                            "receta: sin novedades — se nombra lo ya mostrado en vez de "
+                            "repetir la lista (%s)", ", ".join(ya_mostrados),
+                        )
+                        await _send(
+                            ctx,
+                            runtime._conv.id,
+                            runtime._crm_conv_id,
+                            _con_confirmacion_carrito(
+                                _titulo_sin_dosis_negada(_cuerpo), runtime
+                            ),
+                        )
+                        return None
                     if grupos:
                         # Guardar la lista GLOBAL de opciones (en el MISMO orden
                         # que ve el cliente: medicamento por medicamento, cada
@@ -3583,44 +3622,6 @@ async def _tool_loop(
                                         _titulo_sin_dosis_negada(receta_final), runtime
                                     ),
                                 )
-                                return None  # turno atendido
-                        # ── NO HAY NADA NUEVO QUE MOSTRAR ────────────────────────────────
-                        # El cliente pidió una presentación que no existe y lo único que hay
-                        # es lo que ya vio: se le dice eso, sin volver a pegar la lista.
-                        if not grupos and ya_mostrados:
-                            _nombres_prev = [
-                                str(p.get("producto") or p.get("nombre") or "").split(" X ")[0][:44]
-                                for p in (getattr(runtime, "opciones_previas_turno", None) or [])
-                            ][:4]
-                            _partes = [
-                                a for a in avisos.values() if a
-                            ] or [f"⚠️ No tengo {', '.join(ya_mostrados)} como lo pides."]
-                            _cuerpo = " ".join(dict.fromkeys(_partes))
-                            _cuerpo += (
-                                f"\n\nDe {', '.join(ya_mostrados)} ya te mostré lo que "
-                                "tengo"
-                                + (f": {' · '.join(_nombres_prev)}" if _nombres_prev else "")
-                                + ". ¿Te sirve alguna de esas presentaciones?"
-                            )
-                            if no_disponibles:
-                                _cuerpo = (
-                                    "⚠️ No disponibles en el catálogo: "
-                                    + ", ".join(m.upper() for m in no_disponibles)
-                                    + "\n\n" + _cuerpo
-                                )
-                            logger.info(
-                                "receta: sin novedades — se nombra lo ya mostrado en vez de "
-                                "repetir la lista (%s)", ", ".join(ya_mostrados),
-                            )
-                            await _send(
-                                ctx,
-                                runtime._conv.id,
-                                runtime._crm_conv_id,
-                                _con_confirmacion_carrito(
-                                    _titulo_sin_dosis_negada(_cuerpo), runtime
-                                ),
-                            )
-                            return None
                         receta_final = _formatear_receta(
                             grupos, no_disponibles, avisos,
                             sin_consultar=sin_consultar,
