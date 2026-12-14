@@ -2751,6 +2751,8 @@ class ToolRuntime:
         self.medicamentos_del_turno = 0
         # Reloj por medicamento: pasado este instante no se gastan rescates caros (LLM).
         self.deadline_medicamento: float | None = None
+        # Alias de escritura aplicado en la búsqueda: (lo que pidió, lo que se buscó).
+        self.alias_usado: tuple[str, str] | None = None
         # EL TURNO VIENE DE UNA RECETA (OCR o lista recetada): cada línea es un medicamento
         # que el cliente pide. La capa de comprensión NO puede vetar esas búsquedas.
         self.en_receta = False
@@ -4121,6 +4123,12 @@ class ToolRuntime:
                 "buscar_medicamento: alias '%s' → '%s' (sin fuzzy en esta búsqueda)",
                 nombre, nombre_alias,
             )
+            # Se recuerda el par para que el aviso diga «No tengo MIONIT. Lo tengo como
+            # MIOVIT:» en vez de «No tengo MIONIT. De MIONIT tengo:» (se contradecía).
+            self.alias_usado = (
+                (nombre_original or "").strip().upper(),
+                (nombre_alias or "").strip().upper(),
+            )
             nombre = nombre_alias
         # Normalizar tildes: el catálogo guarda 'potasico' sin tilde; si el
         # cliente escribe 'potásico', el motor no matchea (AND sobre tokens).
@@ -5008,9 +5016,15 @@ class ToolRuntime:
                 ) or (_termino_sin_forma(nombre_pedido) or nombre_pedido).upper()
                 # La presentación («cap») no va en el nombre del medicamento.
                 _mostrado = (_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper()
-                self.aviso_variante = (
-                    f"⚠️ No tengo {_mostrado}. De {_cabeza_aviso.strip()} tengo:"
-                )
+                _par_alias = getattr(self, "alias_usado", None)
+                if _par_alias and _par_alias[0] and _par_alias[1] != _par_alias[0]:
+                    self.aviso_variante = (
+                        f"⚠️ No tengo {_par_alias[0]}. Lo tengo como {_par_alias[1]}:"
+                    )
+                else:
+                    self.aviso_variante = (
+                        f"⚠️ No tengo {_mostrado}. De {_cabeza_aviso.strip()} tengo:"
+                    )
                 logger.info(
                     "buscar_medicamento: '%s' — no está en ningún título: %s",
                     nombre_pedido, _faltan_palabras,
