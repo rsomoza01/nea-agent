@@ -52,6 +52,8 @@ from app.tools import (
     _VARIANTES_DE_MARCA,
     _etiqueta_de_forma,
     _FAMILIA_DE_FORMA,
+    _tiene_evidencia_de_producto,
+    _es_solo_muletilla_habla,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
     ToolRuntime,
@@ -892,6 +894,25 @@ async def run_turn(
                 )
         except Exception:  # noqa: BLE001 — el conteo nunca rompe el turno
             pass
+    # ── PRE-BÚSQUEDA DETERMINISTA (consulta simple) ───────────────────────────────────
+    #
+    # Se hace ANTES del modelo y se le entrega el resultado: el primer viaje al modelo
+    # (~4-5 s) solo servía para decidir la herramienta cuando el mensaje ya dice qué
+    # medicamento se busca. Cualquier duda → None y decide el modelo.
+    _termino_pre = _preseleccion_simple(user_text, runtime, farmacia)
+    if _termino_pre:
+        try:
+            _res_pre = await runtime.execute(
+                "buscar_medicamento", {"nombre": _termino_pre}
+            )
+            _append_forced_tool(
+                messages, "buscar_medicamento", {"nombre": _termino_pre}, _res_pre
+            )
+            logger.info(
+                "pre-búsqueda determinista: '%s' — el modelo solo redacta", _termino_pre
+            )
+        except Exception as exc:  # noqa: BLE001 — si falla, camino normal
+            logger.warning("pre-búsqueda determinista falló (%s) — sigue el modelo", exc)
     try:
         _t_loop = time.monotonic()
         final_text = await _tool_loop(ctx, messages, runtime, farmacia=farmacia, user_text=user_text)
@@ -5753,13 +5774,23 @@ def _append_forced_tool(
     result: dict[str, Any],
 ) -> None:
     """Añade una tool-call forzada (backstop) + su resultado a los mensajes LLM."""
+    # El id lleva un contador: en un turno puede inyectarse la MISMA herramienta varias
+    # veces (pre-búsqueda + backstop de receta) y los ids repetidos rompen la conversación
+    # en varias APIs.
+    _usados = sum(
+        1
+        for m in messages
+        for tc in (m.get("tool_calls") or [])
+        if str(tc.get("id", "")).startswith(f"bkp_{name}")
+    )
+    _id = f"bkp_{name}" if not _usados else f"bkp_{name}_{_usados}"
     messages.append(
         {
             "role": "assistant",
             "content": None,
             "tool_calls": [
                 {
-                    "id": f"bkp_{name}",
+                    "id": _id,
                     "type": "function",
                     "function": {
                         "name": name,
@@ -5772,7 +5803,7 @@ def _append_forced_tool(
     messages.append(
         {
             "role": "tool",
-            "tool_call_id": f"bkp_{name}",
+            "tool_call_id": _id,
             "content": json.dumps(result, ensure_ascii=False, default=str),
         }
     )
@@ -6192,6 +6223,86 @@ def _termino_sin_envase(termino: str, env: str) -> str:
         return termino
     limpio = re.sub(rf"\s+0*{re.escape(env)}\s*$", "", termino.strip())
     return limpio or termino
+
+
+# Acciones del cliente que NO son una consulta de medicamento: si aparecen, la
+# pre-búsqueda determinista se abstiene y el camino normal (modelo) decide.
+# Palabras de la conversación que no forman parte del nombre del medicamento.
+_PALABRAS_DE_CONSULTA = {
+    "hola", "buenas", "buenos", "buen", "tardes", "noches", "dias", "dia", "saludos",
+    "tienen", "tiene", "tendra", "tendran", "tendrian", "hay", "habra", "venden", "vende",
+    "manejan", "maneja", "consigo", "consigue", "precio", "precios", "cuanto", "cuesta",
+    "vale", "costo", "del", "de", "el", "la", "los", "las", "un", "una", "unos", "unas",
+    "por", "para", "me", "mi", "se", "su", "que", "cual", "como", "donde", "favor",
+    "porfa", "gracias", "disculpe", "disculpa", "regalenme", "regalen",
+    # verbos de la consulta: «me sirve el de 650 mg» no nombra ningún medicamento
+    "sirve", "sirven", "sirvio", "queda", "quedan", "trae", "traen", "tengo", "tienes",
+    "tienes", "funciona", "funcionan", "sabe", "saben", "recomienda", "recomiendan",
+    "vende", "venden", "vende", "atienden", "abren", "cierran", "aceptan", "hacen",
+}
+# Cosas que se preguntan a una farmacia y NO son medicamentos: si alguna aparece, la
+# pre-búsqueda se abstiene (que decida el modelo, como siempre).
+_NO_SON_MEDICAMENTO = {
+    "delivery", "deliveri", "domicilio", "envio", "envios", "retiro", "horario",
+    "horarios", "direccion", "ubicacion", "estacionamiento", "pago", "pagos", "tarjeta",
+    "efectivo", "transferencia", "factura", "facturas", "rif", "catalogo", "inventario",
+}
+
+
+_RE_ACCION_DE_PEDIDO = re.compile(
+    r"\b(quiero|agrega|agregame|añade|anade|ponme|carrito|pedido|listo|opcion|opción|"
+    r"cajas?|unidades?|confirmo|finalizar|pagar|delivery|deliveri|retiro|efectivo|"
+    r"pago movil|pago móvil|tarjeta|debito|débito|cantidad)\b",
+    re.IGNORECASE,
+)
+
+
+def _preseleccion_simple(user_text: str, runtime, farmacia: bool) -> str | None:
+    """Término a buscar ANTES de llamar al modelo, o None si hay que dejar que decida.
+
+    El turno de una consulta simple gastaba ~4-5 s en el primer viaje al modelo solo para
+    que dijera «busca esto» (medido: «¿Tienen omeprazol de 20 mg?» = 9,4 s, de los cuales
+    6,0 s antes de terminar la búsqueda y ~1,5 s de CRM). Cuando el mensaje es UN
+    medicamento claro, la búsqueda se hace directamente y al modelo se le entrega el
+    resultado ya hecho, con lo que solo tiene que redactar.
+
+    Es conservador a propósito: ante cualquier duda devuelve None y sigue el camino de
+    siempre (el modelo elige la herramienta). La autorización F15 NO se salta — la
+    búsqueda pasa por `buscar_medicamento`, que la consulta igual.
+    """
+    if not farmacia or not user_text:
+        return None
+    texto = user_text.strip()
+    if len(texto) > 120 or _RE_ACCION_DE_PEDIDO.search(texto):
+        return None
+    # Un refinamiento («de 5 mg», «en gotas») lo resuelve el backstop con el término previo.
+    if getattr(runtime, "last_term", None) and _es_refinamiento_presentacion(texto):
+        return None
+    # Extracción propia: `_medicamentos_enumerados` busca LISTAS y aquí viene prosa
+    # («¿Tienen omeprazol de 20 mg?»). Se quitan las palabras de la conversación y del
+    # pedido, y lo que queda —con su dosis— es el término.
+    # Se comparan las palabras SIN tildes: «tendrán» y «tendran» son la misma palabra de
+    # la conversación (si no, el término salía «tendrán ácido fólico jarabe»).
+    crudas = re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ0-9/.,]+", texto.lower())
+    palabras = [
+        t
+        for t in crudas
+        if t
+        and _normalizar_tildes(t) not in _PALABRAS_DE_CONSULTA
+        and not _es_solo_muletilla_habla(_normalizar_tildes(t))
+    ]
+    if not 1 <= len(palabras) <= 4:
+        return None
+    if any(_normalizar_tildes(t) in _NO_SON_MEDICAMENTO for t in palabras):
+        return None
+    termino = " ".join(palabras).strip(" .,")
+    if not termino or not any(len(t) >= 5 for t in palabras):
+        return None
+    # Tiene que parecer un medicamento: o trae dosis/forma, o supera el filtro de
+    # plausibilidad (que descarta verbos y frases del cliente).
+    if not (_tiene_evidencia_de_producto(termino) or _termino_es_medicamento_plausible(termino)):
+        return None
+    return termino
 
 
 def _pide_forma_ya_negada(user_text: str, runtime) -> bool:
