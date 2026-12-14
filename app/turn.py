@@ -733,6 +733,9 @@ async def run_turn(
     # para RESOLVER una elección («la opción 3»).
     if isinstance(conv.last_options, list) and not _opts_caducadas:
         runtime.last_options = conv.last_options
+        # Copia para comparar: la búsqueda de este turno va a sobreescribir `last_options`
+        # y sin esta copia no se puede saber si la lista nueva es la misma de antes.
+        runtime.opciones_previas_turno = list(conv.last_options)
         _at_opts = getattr(conv, "last_options_at", None)
         if _at_opts is not None:
             if _at_opts.tzinfo is None:
@@ -3145,6 +3148,9 @@ async def _tool_loop(
                     runtime.en_receta = True
                     # (titulo, productos, nombre que pidió el cliente)
                     grupos: list[tuple[str, list[dict[str, Any]], str]] = []
+                    # Medicamentos cuya lista es la MISMA del turno anterior: se nombran, no
+                    # se vuelven a listar.
+                    ya_mostrados: list[str] = []
                     _t0_backstop = time.monotonic()
                     sin_consultar: list[str] = []
                     no_disponibles: list[str] = []
@@ -3421,6 +3427,29 @@ async def _tool_loop(
                             if _term_ef.strip().upper() not in no_disponibles:
                                 no_disponibles.append(_term_ef.strip().upper())
                             continue
+                        # ── ¿ESTA LISTA YA SE MOSTRÓ EN EL TURNO ANTERIOR? ─────────────
+                        #
+                        # El cliente pidió ACICLOVIR 200 mg/5 ml en suspensión; el catálogo
+                        # solo tiene crema, polvo y ungüento, que es EXACTAMENTE lo que se le
+                        # acababa de mostrar. La respuesta repetía la misma lista de cuatro
+                        # productos con tres avisos encima (provider 36, 2026-12-14). Un
+                        # humano no vuelve a pegar el mismo listado: dice «de ese no hay; lo
+                        # que tengo es lo que ya te mostré».
+                        _ids_prev = {
+                            str(p.get("id") or p.get("productId") or p.get("producto") or "")
+                            for p in (getattr(runtime, "opciones_previas_turno", None) or [])
+                        }
+                        _ids_grupo = {
+                            str(p.get("id") or p.get("productId") or p.get("producto") or "")
+                            for p in prods
+                        }
+                        if prods and _ids_prev and _ids_grupo and _ids_grupo <= _ids_prev:
+                            logger.info(
+                                "receta: '%s' — los %d productos ya se mostraron en el "
+                                "turno anterior; no se repite la lista", med, len(prods),
+                            )
+                            ya_mostrados.append(titulo.strip().upper() or med.strip().upper())
+                            continue
                         if prods:
                             # el 3.er elemento es el nombre que escribió el cliente:
                             # `_formatear_receta` lo usa para decir «de GESLUTIN los
@@ -3428,9 +3457,19 @@ async def _tool_loop(
                             grupos.append((titulo, prods, med))
                             # Los dos avisos van juntos si los dos aplican: la
                             # concentración pedida no está Y el envase tampoco.
+                            # UN SOLO AVISO. Cuando falta la FORMA, el aviso de la DOSIS
+                            # repite la misma negativa con otras palabras y el cliente lee
+                            # tres «⚠️ No tengo …» seguidos:
+                            #   ⚠️ No tengo ACICLOVIR 200 MG 5 ML 60 ML en suspensión.
+                            #      Lo tengo en: crema, polvo, ungüento.
+                            #   ⚠️ No tengo de 200 mg. Lo tengo en: 4.5 gr, 10 gr, 250 mg.
+                            # (provider 36, 2026-12-14). La forma manda; la dosis solo se
+                            # suma si no hay aviso de forma.
                             _avisos_titulo = " ".join(
                                 a for a in (
-                                    aviso_forma_receta, aviso_dosis, aviso_envase
+                                    aviso_forma_receta,
+                                    "" if aviso_forma_receta else aviso_dosis,
+                                    aviso_envase,
                                 ) if a
                             )
                             if _avisos_titulo:
@@ -3539,6 +3578,43 @@ async def _tool_loop(
                                     ),
                                 )
                                 return None  # turno atendido
+                        # ── NO HAY NADA NUEVO QUE MOSTRAR ────────────────────────────────
+                        # El cliente pidió una presentación que no existe y lo único que hay
+                        # es lo que ya vio: se le dice eso, sin volver a pegar la lista.
+                        if not grupos and ya_mostrados:
+                            _nombres_prev = [
+                                str(p.get("producto") or p.get("nombre") or "").split(" X ")[0][:44]
+                                for p in (getattr(runtime, "opciones_previas_turno", None) or [])
+                            ][:4]
+                            _partes = [
+                                a for a in avisos.values() if a
+                            ] or [f"⚠️ No tengo {', '.join(ya_mostrados)} como lo pides."]
+                            _cuerpo = " ".join(dict.fromkeys(_partes))
+                            _cuerpo += (
+                                f"\n\nDe {', '.join(ya_mostrados)} ya te mostré lo que "
+                                "tengo"
+                                + (f": {' · '.join(_nombres_prev)}" if _nombres_prev else "")
+                                + ". ¿Te sirve alguna de esas presentaciones?"
+                            )
+                            if no_disponibles:
+                                _cuerpo = (
+                                    "⚠️ No disponibles en el catálogo: "
+                                    + ", ".join(m.upper() for m in no_disponibles)
+                                    + "\n\n" + _cuerpo
+                                )
+                            logger.info(
+                                "receta: sin novedades — se nombra lo ya mostrado en vez de "
+                                "repetir la lista (%s)", ", ".join(ya_mostrados),
+                            )
+                            await _send(
+                                ctx,
+                                runtime._conv.id,
+                                runtime._crm_conv_id,
+                                _con_confirmacion_carrito(
+                                    _titulo_sin_dosis_negada(_cuerpo), runtime
+                                ),
+                            )
+                            return None
                         receta_final = _formatear_receta(
                             grupos, no_disponibles, avisos,
                             sin_consultar=sin_consultar,

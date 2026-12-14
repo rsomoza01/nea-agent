@@ -2818,6 +2818,8 @@ class ToolRuntime:
         # EL TURNO VIENE DE UNA RECETA (OCR o lista recetada): cada línea es un medicamento
         # que el cliente pide. La capa de comprensión NO puede vetar esas búsquedas.
         self.en_receta = False
+        # Opciones que el cliente YA vio en el turno anterior (para no repetir la lista).
+        self.opciones_previas_turno: list[dict[str, Any]] = []
         # FAMILIAS DE FORMA YA NEGADAS en el turno («no tengo ácido fólico en jarabe»).
         # El backstop de refinamiento insistía: el cliente preguntaba por jarabe, se le
         # decía que no había, y el turno siguiente forzaba 'acido folico gotas jarabe'
@@ -5111,8 +5113,17 @@ class ToolRuntime:
                 _cabeza_aviso = " ".join(
                     w.upper() for w in _palabras_pedidas if w not in _faltan_palabras
                 ) or (_termino_sin_forma(nombre_pedido) or nombre_pedido).upper()
+                # Un conector al final no es parte del nombre: «De ACICLOVIR PARA tengo:»
+                # (provider 36, 2026-12-14) es una frase rota.
+                _cabeza_aviso = re.sub(
+                    r"\s+(?:PARA|DE|DEL|CON|EN|POR|Y|O)\s*$", "", _cabeza_aviso.strip()
+                ) or _cabeza_aviso
                 # La presentación («cap») no va en el nombre del medicamento.
-                _mostrado = (_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper()
+                _mostrado = re.sub(
+                    r"\s+(?:PARA|DE|DEL|CON|EN|POR|Y|O)\s*$",
+                    "",
+                    (_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper(),
+                ) or (_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper()
                 _par_alias = getattr(self, "alias_usado", None)
                 # ── ¿FALTA UNA PALABRA DE NOMBRE O SOLO UNA VARIANTE? ────────────────
                 #
