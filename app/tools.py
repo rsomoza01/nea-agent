@@ -4898,7 +4898,14 @@ class ToolRuntime:
             # El catálogo es el juez: se prueban (como mucho DOS) tokens del mensaje que
             # parezcan fármaco, del último al primero — lo que el cliente pide suele ir al
             # final de su mensaje. Nunca inventa: solo reformula la consulta con SUS palabras.
-            if not getattr(self, "rescate_del_cliente_hecho", False):
+            # NO cuando lo que falta es una palabra del NOMBRE: «aceite de romero» → este
+            # rescate probaba 'romero' (nada), veía que el cliente nombró «aceite» y el
+            # catálogo lo tiene, y volvía a devolver los tres aceites que la regla anterior
+            # acababa de descartar (provider 36, 2026-12-14).
+            if (
+                not getattr(self, "rescate_del_cliente_hecho", False)
+                and not self.no_hay_con_ese_nombre
+            ):
                 self.rescate_del_cliente_hecho = True
                 _, rescatados = await self._rescate_con_el_texto_del_cliente(nombre)
                 if rescatados:
