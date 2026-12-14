@@ -893,7 +893,9 @@ async def run_turn(
         except Exception:  # noqa: BLE001 — el conteo nunca rompe el turno
             pass
     try:
+        _t_loop = time.monotonic()
         final_text = await _tool_loop(ctx, messages, runtime, farmacia=farmacia, user_text=user_text)
+        logger.info("medición: _tool_loop (modelo + herramientas) %.2f s", time.monotonic() - _t_loop)
     except LlmExhausted as exc:
         logger.error(
             "turno %s: LLM agotó reintentos (%s) — silencio + handoff error",

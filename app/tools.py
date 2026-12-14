@@ -3451,6 +3451,7 @@ class ToolRuntime:
             # si no se puede cargar, la búsqueda queda denegada (fail-closed).
             logger.warning("autorización de búsqueda: capa no disponible; búsqueda denegada (%s)", exc)
             return await self._rechazar_por_fallo_comprension(nombre, "capa no disponible")
+        _t_capa = time.monotonic()
         try:
             ent = await entender_intencion(
                 self.texto_cliente or nombre,
@@ -3469,6 +3470,13 @@ class ToolRuntime:
             # Un error inesperado no debe convertir una consulta ambigua en búsqueda.
             logger.warning("autorización de búsqueda: fallo de la capa; búsqueda denegada (%s)", exc)
             return await self._rechazar_por_fallo_comprension(nombre, "fallo de comprensión")
+        # MEDICIÓN: cuánto cuesta la capa por término. Es el único paso del turno que llama al
+        # modelo antes de buscar, y en consultas simples (un medicamento) no hay nada ambiguo
+        # que interpretar.
+        logger.info(
+            "capa de comprensión: %.2f s para '%s' (consulta=%s)",
+            time.monotonic() - _t_capa, nombre, ent.hay_consulta,
+        )
         self.intent_fuente = "llm" if self.intent_fuente != "capa" else self.intent_fuente
         self.intent_acto = ent.acto
         self.intent_motivo = ent.motivo
