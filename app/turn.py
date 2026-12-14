@@ -3435,14 +3435,14 @@ async def _tool_loop(
                         # productos con tres avisos encima (provider 36, 2026-12-14). Un
                         # humano no vuelve a pegar el mismo listado: dice «de ese no hay; lo
                         # que tengo es lo que ya te mostré».
+                        # La comparación va por CLAVE DE PRODUCTO (nombre normalizado): lo
+                        # que se persiste en la conversación no siempre trae `id`, y comparar
+                        # ids con nombres nunca coincide.
                         _ids_prev = {
-                            str(p.get("id") or p.get("productId") or p.get("producto") or "")
+                            _clave_producto(p)
                             for p in (getattr(runtime, "opciones_previas_turno", None) or [])
                         }
-                        _ids_grupo = {
-                            str(p.get("id") or p.get("productId") or p.get("producto") or "")
-                            for p in prods
-                        }
+                        _ids_grupo = {_clave_producto(p) for p in prods}
                         if prods and _ids_prev and _ids_grupo and _ids_grupo <= _ids_prev:
                             logger.info(
                                 "receta: '%s' — los %d productos ya se mostraron en el "
