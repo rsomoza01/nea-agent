@@ -54,6 +54,7 @@ from app.tools import (
     _FAMILIA_DE_FORMA,
     _tiene_evidencia_de_producto,
     _es_solo_muletilla_habla,
+    _sin_proposito,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
     ToolRuntime,
@@ -3121,6 +3122,20 @@ async def _tool_loop(
                         _env = _envase_pedido_en_linea(_nucleo)
                         if _env:
                             envase_por_term[_term] = _env
+                    # EL PROPÓSITO NO ES UN MEDICAMENTO: «aceite para hacer crecer el
+                    # cabello» se partía en ['aceite', 'crecer cabello'] y el segundo
+                    # llegaba al catálogo y a la respuesta como «CRECER CABELLO».
+                    _antes_prop = len(medicamentos)
+                    medicamentos = [
+                        m for m in medicamentos
+                        if not _es_fragmento_de_proposito(m)
+                    ]
+                    if len(medicamentos) != _antes_prop:
+                        logger.info(
+                            "backstop: %d trozo(s) descartados por ser el PROPÓSITO de uso "
+                            "(quedan %d medicamento(s))",
+                            _antes_prop - len(medicamentos), len(medicamentos),
+                        )
                     logger.info(
                         "backstop receta: %d medicamentos detectados — consultando todos",
                         len(medicamentos),
@@ -6257,6 +6272,33 @@ _RE_ACCION_DE_PEDIDO = re.compile(
 )
 
 
+# Palabras de un PROPÓSITO («para hacer crecer el cabello»): si el trozo de una lista es
+# solo esto, no es un medicamento. Sin este filtro el backstop partía
+# «aceite para hacer crecer el cabello» en ['aceite', 'crecer cabello'] y el segundo se
+# buscaba en el catálogo (provider 36, 2026-12-14).
+_PALABRAS_DE_PROPOSITO = {
+    "crecer", "crecimiento", "caida", "caída", "cabello", "cabellos", "pelo", "dolor",
+    "fiebre", "tos", "gripe", "resfriado", "cicatrizar", "cicatrizacion", "cicatrización",
+    "acne", "acné", "piel", "peso", "digestion", "digestión", "colesterol", "azucar",
+    "azúcar", "presion", "presión", "ansiedad", "sueno", "sueño", "inflamacion",
+    "inflamación", "hacer", "para", "quitar", "aliviar", "bajar", "subir", "dormir",
+    "adelgazar", "desinflamar", "mejorar", "curar", "calmar", "combatir", "eliminar",
+    "prevenir", "blanquear", "hidratar", "limpiar", "controlar", "manchas", "arrugas",
+}
+
+
+def _es_fragmento_de_proposito(termino: str) -> bool:
+    """¿El trozo es solo el propósito de uso, no un producto?"""
+    palabras = [
+        _normalizar_tildes(w.lower())
+        for w in re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]+", termino or "")
+        if len(w) >= 3
+    ]
+    if not palabras:
+        return False
+    return all(w in _PALABRAS_DE_PROPOSITO for w in palabras)
+
+
 def _preseleccion_simple(user_text: str, runtime, farmacia: bool) -> str | None:
     """Término a buscar ANTES de llamar al modelo, o None si hay que dejar que decida.
 
@@ -6272,7 +6314,7 @@ def _preseleccion_simple(user_text: str, runtime, farmacia: bool) -> str | None:
     """
     if not farmacia or not user_text:
         return None
-    texto = user_text.strip()
+    texto = _sin_proposito(user_text.strip())[0]
     if len(texto) > 120 or _RE_ACCION_DE_PEDIDO.search(texto):
         return None
     # Un refinamiento («de 5 mg», «en gotas») lo resuelve el backstop con el término previo.

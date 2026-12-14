@@ -2637,6 +2637,63 @@ def _sinonimo_en_texto(texto: str) -> tuple[str, str] | None:
     return None
 
 
+# ── EL PROPÓSITO NO ES EL NOMBRE DEL PRODUCTO ────────────────────────────────────────
+#
+# «Aceite para hacer crecer el cabello» se buscaba como 'aceite crecer cabello', el
+# corrector convertía 'cabello' en 'caballero' y el cliente recibía «⚠️ No disponibles en el
+# catálogo: CRECER CABELLO» (provider 36, 2026-12-14). Un «para …» que describe PARA QUÉ lo
+# quiere no forma parte del nombre: se quita del término y se recuerda aparte, para poder
+# contestar «no tengo un aceite para el crecimiento del cabello» en vez de listar aceites
+# cualquiera.
+_RE_PROPOSITO = re.compile(
+    r"\bpara\s+(?:(?:el|la|los|las|un|una|mi|su|tu|que|hacer)\s+)*"
+    r"(?:crecimiento|crecer|caida|caída|cabello|pelo|dolor|fiebre|tos|gripe|resfriado|"
+    r"cicatriz\w*|acne|acné|piel|peso|digestion|digestión|colesterol|azucar|azúcar|"
+    r"presion|presión|ansiedad|sueno|sueño|inflamacion|inflamación|quitar|aliviar|bajar|"
+    r"subir|dormir|adelgazar|desinflamar|mejorar|curar|calmar|combatir|eliminar|prevenir|"
+    r"blanquear|hidratar|limpiar|controlar|manchas?|arrugas?|estrias|estrías)\b.*$",
+    re.IGNORECASE,
+)
+
+# Bases GENÉRICAS: si el cliente pide «<base> para <propósito>» y no hay un producto con ese
+# propósito, listar «aceites» u «cremas» cualesquiera es exactamente lo que no hay que hacer.
+_BASES_GENERICAS = {
+    "aceite", "aceites", "crema", "cremas", "jabon", "jabón", "shampoo", "champu", "champú",
+    "gel", "locion", "loción", "pomada", "talco", "suero", "tonico", "tónico", "balsamo",
+    "bálsamo", "espuma", "serum", "sérum",
+}
+
+
+def _sin_proposito(texto: str) -> tuple[str, str]:
+    """Separa el producto del PROPÓSITO: ('aceite', 'para hacer crecer el cabello')."""
+    original = str(texto or "")
+    m = _RE_PROPOSITO.search(original)
+    if not m:
+        return original, ""
+    limpio = (original[: m.start()] + original[m.end():]).strip(" ,.;-")
+    proposito = m.group(0).strip()
+    if not limpio:
+        return original, ""
+    return limpio, proposito
+
+
+def _faltan_del_nombre(faltan: list[str]) -> list[str]:
+    """Palabras que faltan y que son parte del NOMBRE (no una variante, forma ni dosis).
+
+    Se separa de la búsqueda para poder probarlo: si lo que falta es «romero», el
+    medicamento no está; si lo que falta es «forte» o «b12», es una variante comercial y sí
+    se puede ofrecer el fármaco base.
+    """
+    return [
+        w
+        for w in faltan
+        if len(w) >= 4
+        and not re.search(r"\d", w)
+        and w not in _VARIANTES_DE_MARCA
+        and w not in _PRESENTACION
+    ]
+
+
 def _nucleo_ausente(term: str, products: list[dict[str, Any]]) -> str | None:
     """El fármaco que el cliente NOMBRÓ no aparece en NINGÚN producto devuelto.
 
@@ -2753,6 +2810,11 @@ class ToolRuntime:
         self.deadline_medicamento: float | None = None
         # Alias de escritura aplicado en la búsqueda: (lo que pidió, lo que se buscó).
         self.alias_usado: tuple[str, str] | None = None
+        # Lo que el cliente pidió no existe como nombre (aceite de romero): no se listan
+        # productos que solo comparten una palabra genérica.
+        self.no_hay_con_ese_nombre = False
+        # «para hacer crecer el cabello»: se quitó del término y se recuerda para contestar.
+        self.proposito_pedido = ""
         # EL TURNO VIENE DE UNA RECETA (OCR o lista recetada): cada línea es un medicamento
         # que el cliente pide. La capa de comprensión NO puede vetar esas búsquedas.
         self.en_receta = False
@@ -3623,9 +3685,19 @@ class ToolRuntime:
         `CrmError` del motor propaga a través del caso de uso hasta el `except CrmError`
         de `execute` (mismo manejo que antes).
         """
+        # El PROPÓSITO se quita AQUÍ y no solo dentro del motor: para cuando el motor
+        # recibe el término, «para» y «hacer» ya se filtraron como muletillas y quedaba
+        # 'aceite crecer cabello' (el corrector llegaba a proponer 'caballero').
+        _termino, _proposito = _sin_proposito(str(args.get("nombre") or ""))
+        self.proposito_pedido = _proposito
+        if _proposito:
+            logger.info(
+                "buscar_medicamento: objetivo del cliente «%s» — se busca '%s'",
+                _proposito, _termino,
+            )
         caso_de_uso = BuscarCatalogoUseCase(ToolRuntimeEngineCatalogAdapter(self))
         resultado = await caso_de_uso.ejecutar(
-            CatalogSearchRequest(termino=str(args.get("nombre") or ""))
+            CatalogSearchRequest(termino=_termino)
         )
         return resultado.to_tool_dict()
 
@@ -4125,6 +4197,16 @@ class ToolRuntime:
         # que el matcher adivine, y el fuzzy de 2 ediciones es justo lo que hacía
         # saltar de categoría terapéutica ('vivacina' → VITAMINA K y C).
         nombre_original = nombre
+        # El PROPÓSITO («para hacer crecer el cabello») no es parte del nombre del producto.
+        nombre, _proposito = _sin_proposito(nombre)
+        # NO se borra el propósito que ya fijó el adaptador: aquí el término puede llegar
+        # sin el «para …» y `_sin_proposito` devolvería "".
+        if _proposito:
+            self.proposito_pedido = _proposito
+            logger.info(
+                "buscar_medicamento: '%s' — el propósito «%s» no se busca en el catálogo",
+                nombre_original, _proposito,
+            )
         nombre_alias, es_alias = _reescribir_alias(nombre)
         if es_alias:
             logger.info(
@@ -5025,7 +5107,25 @@ class ToolRuntime:
                 # La presentación («cap») no va en el nombre del medicamento.
                 _mostrado = (_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper()
                 _par_alias = getattr(self, "alias_usado", None)
-                if _par_alias and _par_alias[0] and _par_alias[1] != _par_alias[0]:
+                # ── ¿FALTA UNA PALABRA DE NOMBRE O SOLO UNA VARIANTE? ────────────────
+                #
+                # «Aceite de romero» no está, pero el buscador devolvía ACEITE CREMOSO
+                # CHICCO, OZONEPIU ACEITE OZONIZADO y ACEITE DE COCO bajo el título ACEITE:
+                # el cliente busca romero (o algo para el cabello) y recibe tres aceites
+                # que no tienen nada que ver. Si lo que falta es una palabra del NOMBRE
+                # —no una variante comercial (forte, plus, b12) ni una forma ni una dosis—
+                # el medicamento NO está y no se lista nada.
+                _falta_nombre = _faltan_del_nombre(_faltan_palabras)
+                _par_alias = getattr(self, "alias_usado", None)
+                if _falta_nombre and not (_par_alias and _par_alias[1] != _par_alias[0]):
+                    self.aviso_variante = f"⚠️ No tengo {_mostrado}."
+                    self.no_hay_con_ese_nombre = True
+                    logger.info(
+                        "buscar_medicamento: '%s' — falta del NOMBRE %s; no se listan "
+                        "otros productos que solo comparten '%s'",
+                        nombre_pedido, _falta_nombre, _cabeza_aviso.strip(),
+                    )
+                elif _par_alias and _par_alias[0] and _par_alias[1] != _par_alias[0]:
                     self.aviso_variante = (
                         f"⚠️ No tengo {_par_alias[0]}. Lo tengo como {_par_alias[1]}:"
                     )
@@ -5195,6 +5295,31 @@ class ToolRuntime:
                         + self.auto_agregado_texto
                     ),
                 }
+        # «Aceite para hacer crecer el cabello»: si la base es un sustantivo genérico y el
+        # cliente pidió un PROPÓSITO que el catálogo no cubre, no se listan productos
+        # cualesquiera de esa base.
+        if self.proposito_pedido and products:
+            _base = (_termino_sin_forma(nombre) or nombre).strip().lower()
+            if _base in _BASES_GENERICAS:
+                self.aviso_variante = (
+                    f"⚠️ No tengo {_base.upper()} {self.proposito_pedido}."
+                )
+                self.aviso_forma = self.aviso_variante
+                self.no_hay_con_ese_nombre = True
+                logger.info(
+                    "buscar_medicamento: '%s' — base genérica con propósito «%s»: no se "
+                    "listan productos sin relación", nombre, self.proposito_pedido,
+                )
+        if self.no_hay_con_ese_nombre and products:
+            # LO QUE PIDIÓ NO EXISTE CON ESE NOMBRE: no se devuelve NINGÚN producto.
+            # «Aceite de romero» listaba ACEITE DE COCO, OZONEPIU y CHICCO solo por compartir
+            # «aceite»; el cliente busca romero, no un aceite cualquiera (provider 36,
+            # 2026-12-14). Es preferible «no lo tengo» a tres productos incoherentes.
+            logger.info(
+                "buscar_medicamento: '%s' — se descartan los %d productos que solo "
+                "comparten una palabra genérica", nombre, len(products),
+            )
+            products = []
         await self._log_med_query(nombre, products, added_to_cart=False)
         instrucciones = self._formatear_instrucciones_busqueda(products, nombre)
         if self.aviso_forma:
