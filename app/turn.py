@@ -3633,6 +3633,31 @@ async def _tool_loop(
                         # post-proceso de `run_turn`.
                         receta_final = _con_aviso_de_equivalencias(receta_final, runtime)
                         receta_final = _sin_unicidad_contradicha(receta_final, runtime)
+                        # GUARDAR LO QUE SE MOSTRÓ. La receta se envía directo y NO pasa por
+                        # el final de `run_turn`, así que la lista no quedaba persistida: el
+                        # turno siguiente no sabía qué se había mostrado y volvía a pegar el
+                        # mismo listado (provider 36, ACICLOVIR, 2026-12-14).
+                        try:
+                            _mostrados: list[dict[str, Any]] = []
+                            _claves_vistas: set[str] = set()
+                            for _g in grupos:
+                                for _p in _g[1] or []:
+                                    _k = _clave_producto(_p)
+                                    if _k in _claves_vistas:
+                                        continue
+                                    _claves_vistas.add(_k)
+                                    _mostrados.append(_p)
+                            if _mostrados:
+                                await ctx.store.update_conversation(
+                                    runtime._conv.id,
+                                    last_options=_mostrados,
+                                    last_term=runtime.last_term or "",
+                                )
+                        except Exception:  # noqa: BLE001 — no romper el envío
+                            logger.warning(
+                                "receta: no se pudieron guardar las opciones mostradas",
+                                exc_info=True,
+                            )
                         await _send(
                             ctx,
                             runtime._conv.id,
