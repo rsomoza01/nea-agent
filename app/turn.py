@@ -3102,6 +3102,9 @@ async def _tool_loop(
                         "backstop receta: %d medicamentos detectados — consultando todos",
                         len(medicamentos),
                     )
+                    # Cada línea de la receta es una consulta: la capa de comprensión no
+                    # veta estos términos (negó 'acetaminofen' en una receta real).
+                    runtime.en_receta = True
                     # (titulo, productos, nombre que pidió el cliente)
                     grupos: list[tuple[str, list[dict[str, Any]], str]] = []
                     _t0_backstop = time.monotonic()

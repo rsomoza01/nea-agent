@@ -2730,6 +2730,9 @@ class ToolRuntime:
         self.medicamentos_del_turno = 0
         # Reloj por medicamento: pasado este instante no se gastan rescates caros (LLM).
         self.deadline_medicamento: float | None = None
+        # EL TURNO VIENE DE UNA RECETA (OCR o lista recetada): cada línea es un medicamento
+        # que el cliente pide. La capa de comprensión NO puede vetar esas búsquedas.
+        self.en_receta = False
         # FAMILIAS DE FORMA YA NEGADAS en el turno («no tengo ácido fólico en jarabe»).
         # El backstop de refinamiento insistía: el cliente preguntaba por jarabe, se le
         # decía que no había, y el turno siguiente forzaba 'acido folico gotas jarabe'
@@ -3358,6 +3361,25 @@ class ToolRuntime:
         rechazos = self._rechazos_del_turno()
         # 1) Mismo término ya aprobado en este turno: se reutiliza (sin llamada).
         if clave and clave in autorizados:
+            return None
+        # 1a) RECETA: cada medicamento de la receta es una consulta por definición.
+        #
+        # Caso real (provider 36, 2026-12-14, foto de receta): el OCR leyó ocho medicamentos
+        # —Fergonio, Omega 3, D3, Mionit, Acetaminofen, Polivitamínicos, Frutacof, Biotalol— y
+        # la capa de comprensión VETÓ 'acetaminofen' con el motivo «El cliente pide Omega 3,
+        # Biotalol y Plaquinol, no acetaminofén». La receta se respondió con
+        # «⚠️ No disponibles: MIONIT, ACETAMINOFEN, POLIVITAMINICOS» y el cliente vio negado
+        # un medicamento que el catálogo tiene seis veces. En una receta no hay nada que
+        # interpretar: lo que está escrito es lo que se pide.
+        if getattr(self, "en_receta", False) and clave:
+            autorizados.add(clave)
+            self.intent_autorizado = True
+            self.intent_fuente = "receta"
+            self.intent_acto = "consulta_medicamento"
+            logger.info(
+                "búsqueda autorizada por la receta: '%s' — cada línea de la receta es un "
+                "medicamento que el cliente pide", nombre,
+            )
             return None
         # 1b) El MISMO producto con otro formato («losartan 50 mg» después de aprobar
         # «losartan 50»): el modelo solo añadió la dosis o el sufijo del catálogo, no
