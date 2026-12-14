@@ -3514,9 +3514,21 @@ async def _tool_loop(
                     # El cliente pidió una presentación que no existe y lo único que hay
                     # es lo que ya vio: se le dice eso, sin volver a pegar la lista.
                     if not grupos and ya_mostrados:
+                        # Sin duplicados: dos grupos del mismo fármaco («ACICLOVIR 200 mg» y
+                        # «SUSPENSION») producían «No tengo ACICLOVIR, ACICLOVIR».
+                        ya_mostrados = list(dict.fromkeys(ya_mostrados))
+                        _raiz = _normalizar_tildes(
+                            (_termino_sin_forma(ya_mostrados[0]) or ya_mostrados[0]).lower()
+                        ).split()[0] if ya_mostrados else ""
                         _nombres_prev = [
                             str(p.get("producto") or p.get("nombre") or "").split(" X ")[0][:44]
                             for p in (getattr(runtime, "opciones_previas_turno", None) or [])
+                            # Solo las presentaciones DEL MISMO fármaco: la lista anterior
+                            # podía traer otro medicamento (MADECASSOL) y no viene al caso.
+                            if not _raiz
+                            or _raiz in _normalizar_tildes(
+                                str(p.get("producto") or p.get("nombre") or "").lower()
+                            )
                         ][:4]
                         _partes = [
                             a for a in avisos.values() if a
