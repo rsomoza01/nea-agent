@@ -748,6 +748,10 @@ async def run_turn(
             runtime.last_options = json.loads(conv.last_options)
         except Exception:
             runtime.last_options = []
+    # Copia para comparar: en la BD `last_options` viene como texto y la búsqueda de este
+    # turno sobreescribe `last_options`; sin esta copia no se sabe qué se mostró antes.
+    if not runtime.opciones_previas_turno and runtime.last_options:
+        runtime.opciones_previas_turno = list(runtime.last_options)
     # «QUIERO QUE ME LO ENVÍEN» — petición de ENTREGA, no una búsqueda de catálogo.
     #
     # Caso real (provider 19, 2026-10-31): tras ver una lista, el cliente escribió
