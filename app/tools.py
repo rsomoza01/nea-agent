@@ -1824,6 +1824,27 @@ _RE_CANTIDAD_COMPRA_DOSIS = re.compile(
 _RE_X_ENVASE_DOSIS = re.compile(r"\bx\s*\d{1,3}\b", re.IGNORECASE)
 
 
+def _singularizar(termino: str) -> str:
+    """Pasa al singular la última palabra que lo parezca («polivitaminicos» → «polivitaminico»).
+
+    El catálogo escribe los productos en singular; el cliente (o el OCR de una receta) los
+    escribe en plural y la búsqueda devuelve cero. Solo se toca una palabra, y solo si tiene
+    más de cuatro letras y acaba en «s»: «omega 3», «caps», «vitamina c» quedan intactos.
+    """
+    partes: list[str] = (termino or "").split()
+    for i in range(len(partes) - 1, -1, -1):
+        w = partes[i]
+        bajo = w.lower()
+        if len(w) <= 4 or not bajo.endswith("s"):
+            continue
+        if bajo.endswith("es") and len(w) > 5:
+            partes[i] = w[:-2]
+        else:
+            partes[i] = w[:-1]
+        return " ".join(partes)
+    return termino
+
+
 def _variantes_typo(term: str, max_variantes: int | None = None) -> list[str]:
     """Genera variantes plausibles de un término mal escrito, para reintentar.
 
@@ -4353,6 +4374,27 @@ class ToolRuntime:
                     )
                     self.last_term = cabeza
                     data = data_c
+        # ── EL CATÁLOGO ESTÁ EN SINGULAR ──────────────────────────────────────────────
+        # «Polivitamínicos» daba 0 resultados y el medicamento se anunciaba como no
+        # disponible, teniéndolo («polivitaminico» → MULTIVITAMINICO X10 CAPS). Se
+        # reintenta quitando la marca de plural de la última palabra significativa.
+        if not products:
+            singular = _singularizar(nombre)
+            if singular and singular != nombre:
+                logger.info(
+                    "buscar_medicamento: '%s' sin resultados — reintento en singular '%s'",
+                    nombre, singular,
+                )
+                data = await self._ctx.crm.get_products(
+                    self._provider_id, q=singular, limit=20
+                )
+                products = filtrar_relevantes(
+                    nombre,
+                    _dedupe_por_nombre(data.get("products") or []),
+                    permitir_typo=not es_alias,
+                )
+                if products:
+                    self.last_term = singular
         # Fallback de acortamiento: si el término completo (p. ej. un OCR muy
         # verboso "sitagliptina metformina clorhidrato 50 mg 500 mg comprimidos")
         # no da resultados porque el motor matchea TODOS los tokens (AND), suelta
