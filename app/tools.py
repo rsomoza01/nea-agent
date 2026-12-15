@@ -3714,6 +3714,36 @@ class ToolRuntime:
                 logger.info(
                     "buscar_medicamento: marca pedida «%s» — se busca '%s'", _marca, _termino
                 )
+        # La marca puede venir SOLO en el mensaje del cliente («… marca ci farma») y el
+        # término del modelo traerla sin la palabra «marca» («ciproterona 0.035 ci farma»).
+        if not self.marca_pedida_turno and self.texto_cliente:
+            _m_msg = re.search(
+                r"\b(?:marcas?|laboratorios?)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9 .-]{1,26})",
+                self.texto_cliente,
+                re.IGNORECASE,
+            )
+            if _m_msg:
+                _marca_msg = " ".join(
+                    w.strip(" .,;:?!")
+                    for w in _m_msg.group(1).split()
+                    if w.strip(" .,;:?!")
+                    and w.lower() not in {"de", "del", "la", "el", "los", "las", "por", "para", "que", "y", "o"}
+                )
+                if _marca_msg:
+                    self.marca_pedida_turno = _marca_msg
+                    _palabras_marca = {
+                        _normalizar_tildes(w.lower()) for w in _marca_msg.split()
+                    }
+                    _antes_termino = _termino
+                    _termino = " ".join(
+                        w for w in _termino.split()
+                        if _normalizar_tildes(w.lower().strip(" .,;:?!")) not in _palabras_marca
+                    ).strip(" ,.;-") or _termino
+                    if _termino != _antes_termino:
+                        logger.info(
+                            "buscar_medicamento: se quita la marca «%s» del término: '%s'",
+                            _marca_msg, _termino,
+                        )
         self.proposito_pedido = _proposito
         if _proposito:
             logger.info(
