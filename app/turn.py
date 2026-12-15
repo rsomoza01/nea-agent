@@ -1637,6 +1637,8 @@ async def run_turn(
         clean = _sin_unicidad_contradicha(clean, runtime)
         # Si la lista es la MISMA que el cliente acaba de ver, no se le pega otra vez.
         clean = _sin_lista_repetida(clean, runtime)
+        # Si pidió una MARCA y la que hay es de otro laboratorio, se dice.
+        clean = _con_aviso_de_marca(clean, runtime)
         # El saludo va arriba, no en medio de los avisos.
         clean = _saludo_al_principio(clean)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
@@ -7129,6 +7131,65 @@ _RE_SALUDO_LINEA = re.compile(
     r"^\s*(?:👋\s*)?(?:hola|holi+|buenas|buenos|buen día|buen dia)[^\n]{0,60}$",
     re.IGNORECASE,
 )
+
+
+# «marca ci farma», «de la marca Genven», «laboratorio Calox»
+_RE_MARCA_PEDIDA = re.compile(
+    r"\b(?:marcas?|laboratorios?)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9 .-]{1,26})",
+    re.IGNORECASE,
+)
+_NOMBRE_MARCA_FUERA = {
+    "de", "del", "la", "el", "los", "las", "por", "para", "que", "y", "o", "favor",
+    "gracias", "porfa", "buenas", "tardes", "dias", "días",
+}
+
+
+def _marca_pedida(texto: str) -> str:
+    """La MARCA que pidió el cliente ('marca ci farma' → 'ci farma'), o ''."""
+    m = _RE_MARCA_PEDIDA.search(texto or "")
+    if not m:
+        return ""
+    palabras = [
+        w.strip(" .,;:?!")
+        for w in m.group(1).split()
+        if w.strip(" .,;:?!")
+    ]
+    palabras = [w for w in palabras if w.lower() not in _NOMBRE_MARCA_FUERA][:3]
+    return " ".join(palabras).strip()
+
+
+def _con_aviso_de_marca(texto: str, runtime: Any) -> str:
+    """Si pidió una MARCA concreta y no la tengo, decirlo.
+
+    Caso real (provider 36, 2026-12-14): «Busco acetato de ciproterona 0.035 marca ci
+    farma» → el agente ofreció CIPROTERONA+ETINILESTRADIOL DANI sin aclarar que es OTRO
+    laboratorio. El cliente preguntó por una marca: silenciarlo es hacerle creer que le
+    están dando lo que pidió.
+    """
+    if not texto:
+        return texto
+    marca = _marca_pedida(getattr(runtime, "texto_cliente", "") or "")
+    if not marca:
+        return texto
+    productos = getattr(runtime, "last_products", None) or []
+    if not productos:
+        return texto
+    marca_n = _normalizar_tildes(marca.lower())
+    if any(
+        marca_n in _normalizar_tildes(
+            str(p.get("producto") or p.get("nombre") or p.get("title") or "").lower()
+        )
+        for p in productos
+    ):
+        return texto  # la marca pedida SÍ está
+    if marca_n in _normalizar_tildes(texto.lower()):
+        return texto  # ya se mencionó
+    aviso = (
+        f"ℹ️ La marca {marca.upper()} no la manejo; te muestro lo que tengo de "
+        "otro laboratorio."
+    )
+    logger.info("respuesta: se avisa que la marca pedida («%s») no está", marca)
+    return aviso + "\n\n" + texto
 
 
 def _saludo_al_principio(texto: str) -> str:
