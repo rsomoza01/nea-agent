@@ -1151,7 +1151,11 @@ async def run_turn(
         ) or ""
         _dosis_cli = _extraer_dosis(_term_cli) if _term_cli else ""
         if _dosis_cli:
-            _aviso_d = _aviso_dosis_agotada(runtime.last_products, _dosis_cli)
+            _aviso_d = (
+                ""
+                if getattr(runtime, "aviso_variante", "")
+                else _aviso_dosis_agotada(runtime.last_products, _dosis_cli)
+            )
             if _aviso_d and _aviso_d not in final_text:
                 logger.info("backstop dosis: antepongo el aviso — %s", _aviso_d)
                 final_text = _aviso_d + "\n\n" + final_text
@@ -1633,6 +1637,8 @@ async def run_turn(
         clean = _sin_unicidad_contradicha(clean, runtime)
         # Si la lista es la MISMA que el cliente acaba de ver, no se le pega otra vez.
         clean = _sin_lista_repetida(clean, runtime)
+        # El saludo va arriba, no en medio de los avisos.
+        clean = _saludo_al_principio(clean)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
         clean = _sin_equivalencia_inventada(clean, runtime)
         # AGREGADO AL CARRITO + MENÚ DE ENTREGA EN EL MISMO TURNO.
@@ -7119,6 +7125,40 @@ def _sin_lista_repetida(texto: str, runtime: Any) -> str:
     return (limpio + "\n\n" + nota).strip() if limpio else nota
 
 
+_RE_SALUDO_LINEA = re.compile(
+    r"^\s*(?:👋\s*)?(?:hola|holi+|buenas|buenos|buen día|buen dia)[^\n]{0,60}$",
+    re.IGNORECASE,
+)
+
+
+def _saludo_al_principio(texto: str) -> str:
+    """Sube el saludo a la primera línea.
+
+    Caso real (provider 36, 2026-12-14): la respuesta salió así —
+        ⚠️ No tengo de 0.035 mg. Lo tengo en: 2 mg.
+        ⚠️ No tengo ACETATO DE CIPROTERONA 0.035 MG. De CIPROTERONA tengo:
+        Buenas tardes, Gabriel 👋 Busqué la marca Ci Farma y no la manejo…
+    El saludo en medio de la respuesta, después de dos negativas, se lee como si fueran dos
+    mensajes distintos. Un humano saluda primero.
+    """
+    if not texto:
+        return texto
+    lineas = texto.splitlines()
+    idx = None
+    for i, ln in enumerate(lineas[:6]):
+        if i == 0:
+            continue  # ya está arriba
+        if ln.strip() and _RE_SALUDO_LINEA.match(ln.strip()):
+            idx = i
+            break
+    if idx is None:
+        return texto
+    saludo = lineas.pop(idx).strip()
+    logger.info("respuesta: el saludo estaba en medio — se sube al principio")
+    # Se coloca antes del primer aviso, dejando una línea en blanco de separación.
+    return (saludo + "\n\n" + "\n".join(lineas).lstrip()).strip()
+
+
 def _con_aviso_de_equivalencias(texto: str, runtime: Any) -> str:
     """Añade «de X el catálogo tiene N presentaciones; te muestro M».
 
@@ -11090,6 +11130,19 @@ def _aviso_dosis_agotada(products: list[dict[str, Any]], dosis: str) -> str:
     if not m:
         return ""
     num = m.group(1)
+    # LA MISMA CIFRA EN OTRA ESCALA. «Acetato de ciproterona 0.035» es la parte de
+    # ETINILESTRADIOL de la píldora combinada, y el catálogo la escribe «35/2MG»: el aviso
+    # decía «No tengo de 0.035 mg. Lo tengo en: 2 mg» sobre el producto que SÍ es
+    # (provider 36, 2026-12-14). Si la cifra —sin decimales ni ceros a la izquierda—
+    # aparece en algún título, no falta ninguna concentración.
+    _cifra = num.replace(".", "").lstrip("0")
+    if _cifra and any(
+        re.search(rf"(?<!\d){re.escape(_cifra)}(?!\d)", re.sub(r"[.,]", "", str(
+            p.get("producto") or p.get("nombre") or p.get("title") or ""
+        ).replace(".", "").replace(",", "")))
+        for p in products
+    ):
+        return ""
     solidos: list[str] = []
     liquidos: list[str] = []
     for p in products:
