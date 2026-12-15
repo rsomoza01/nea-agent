@@ -5175,6 +5175,7 @@ class ToolRuntime:
                     if len(t) >= 4
                 )
             ]
+            _saltar_aviso_variante = False
             if _faltan_palabras:
                 _cabeza_aviso = " ".join(
                     w.upper() for w in _palabras_pedidas if w not in _faltan_palabras
@@ -5200,8 +5201,19 @@ class ToolRuntime:
                 # —no una variante comercial (forte, plus, b12) ni una forma ni una dosis—
                 # el medicamento NO está y no se lista nada.
                 _falta_nombre = _faltan_del_nombre(_faltan_palabras)
+                # Lo único que falta es una SAL («acetato») o una variante: el fármaco es el
+                # mismo y negarlo es contradecir la lista que viene debajo.
+                if not _falta_nombre and not (_par_alias_previo := getattr(self, "alias_usado", None)):
+                    logger.info(
+                        "buscar_medicamento: '%s' — lo que falta (%s) no es una palabra de "
+                        "nombre; no se niega nada", nombre_pedido, _faltan_palabras,
+                    )
+                    self.aviso_variante = ""
+                    _saltar_aviso_variante = True
                 _par_alias = getattr(self, "alias_usado", None)
-                if _falta_nombre and not (_par_alias and _par_alias[1] != _par_alias[0]):
+                if _saltar_aviso_variante:
+                    pass
+                elif _falta_nombre and not (_par_alias and _par_alias[1] != _par_alias[0]):
                     self.aviso_variante = f"⚠️ No tengo {_mostrado}."
                     self.no_hay_con_ese_nombre = True
                     logger.info(

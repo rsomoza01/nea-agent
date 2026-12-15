@@ -7128,7 +7128,7 @@ def _sin_lista_repetida(texto: str, runtime: Any) -> str:
 
 
 _RE_SALUDO_LINEA = re.compile(
-    r"^\s*(?:👋\s*)?(?:hola|holi+|buenas|buenos|buen día|buen dia)[^\n]{0,60}$",
+    r"^\s*[¡!]*\s*(?:👋\s*)?(?:hola|holi+|buenas|buenos|buen día|buen dia)[^\n]{0,60}$",
     re.IGNORECASE,
 )
 
