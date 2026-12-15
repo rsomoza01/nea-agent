@@ -2319,6 +2319,19 @@ def _aviso_forma(
         _FAMILIA_DE_FORMA.get(e) == "solido" for e in etiquetas
     ):
         return ""
+    # CAJÓN GENÉRICO: si NINGÚN título declara la forma, no se puede afirmar que falte.
+    #
+    # «Acetaminofén jarabe» → ACETAMINOFEN PEDIATRICO 120MG X 120ML (un frasco: es jarabe,
+    # pero el título no lo dice) recibía «⚠️ No tengo ACETAMINOFEN en jarabe» y, dos líneas
+    # abajo, «Sí hay acetaminofén pediátrico en jarabe» con los dos frascos (provider 36,
+    # 2026-12-15). Cuando todas las etiquetas caen en el cajón «líquido» y lo pedido es un
+    # líquido, el aviso de forma miente.
+    if (
+        etiquetas
+        and etiquetas <= {"líquido"}
+        and _FAMILIA_DE_FORMA.get(etiqueta_pedida) == "liquida"
+    ):
+        return ""
     # La FAMILIA manda: "solución oral" y "líquido" son lo mismo para el cliente, y negar
     # "en solución oral" mientras se lista un SOL BUCAL es una contradicción en dos líneas
     # seguidas (provider 32, 2026-10-29). Solo se avisa si NINGÚN producto es de la familia.
