@@ -9096,7 +9096,7 @@ def _es_linea_de_presentacion(linea: str) -> bool:
     que el TÍTULO del catálogo los nombre, y "FIN-AL-GRIP FORTE" no nombra ninguno.
     """
     l = _normalizar_tildes((linea or "").strip().lower())
-    l = re.sub(r"^[•·\-\*\u2022]+\s*", "", l)
+    l = re.sub(r"^[•·\-\*\u2022●○◦▪▫■□‣∙❖►▶◆◇\u2060\u200b\ufeff]+\s*", "", l)
     # 1) número + nombre del envase ('100 tabletas de liberación prolongada',
     #    '10 tabletas recubiertas'): la frase puede seguir y sigue siendo presentación.
     if re.match(
@@ -9125,7 +9125,7 @@ def _es_linea_descriptiva(linea: str) -> bool:
     if not l:
         return True
     # Un bullet del envase ('• Antibiótico', '- Antimicótico') describe el producto.
-    l = re.sub(r"^[•·\-\*\u2022]+\s*", "", l)
+    l = re.sub(r"^[•·\-\*\u2022●○◦▪▫■□‣∙❖►▶◆◇\u2060\u200b\ufeff]+\s*", "", l)
     if any(l.startswith(e) or f"{e}:" in l for e in _LINEAS_DESCRIPTIVAS):
         return True
     if _RE_SOLO_FORMA.match(l):
@@ -10005,7 +10005,7 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
     # Sin esto, «-Asaprol Tab 81mg» aportaba su dosis al grupo anterior y salían títulos
     # imposibles: «ACETOMINOFEN AMLODIPINA TAB 81MG», «OMEGA 3 CAPS CITRATO MAGNESIO TAB»
     # (provider 36, 2026-12-12 13:37).
-    if re.search(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S", texto):
+    if re.search(r"(?m)^\s*(?:[-•*·⁃●○◦▪▫■□‣∙❖►▶◆◇][\u2060\u200b\ufeff]*|\d+[.)])\s*\S", texto):
         out_vinetas = _medicamentos_enumerados(texto)
         if len(out_vinetas) >= 2:
             return out_vinetas
@@ -10094,19 +10094,19 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
     # Sin esto el separador solo miraba comas y conjunciones, la lista entera caía en UN
     # término y el agente contestaba «ACETOMINOFEN AMLODIPINA TAB 81MG» (provider 36,
     # 2026-12-12 13:37).
-    if re.search(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S", limpio_txt):
+    if re.search(r"(?m)^\s*(?:[-•*·⁃●○◦▪▫■□‣∙❖►▶◆◇][\u2060\u200b\ufeff]*|\d+[.)])\s*\S", limpio_txt):
         # LO QUE VA ANTES DE LA PRIMERA VIÑETA ES EL ENCABEZADO, NO UN MEDICAMENTO.
         # «Y también contarán con:» se buscaba como fármaco y el cliente leía
         # «⚠️ No disponibles en el catálogo: CONTARAN» (provider 36, 2026-12-12 20:09).
         # (línea a línea: el lookahead con `.*?` se comía también la PRIMERA viñeta)
         _lineas_txt = limpio_txt.splitlines()
         for _i, _l in enumerate(_lineas_txt):
-            if re.match(r"\s*(?:[-•*·⁃]|\d+[.)])\s*\S", _l):
+            if re.match(r"\s*(?:[-•*·⁃●○◦▪▫■□‣∙❖►▶◆◇][\u2060\u200b\ufeff]*|\d+[.)])\s*\S", _l):
                 limpio_txt = "\n".join(_lineas_txt[_i:])
                 break
         trozos = [
             p.strip()
-            for p in re.split(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*", limpio_txt)
+            for p in re.split(r"(?m)^\s*(?:[-•*·⁃●○◦▪▫■□‣∙❖►▶◆◇][\u2060\u200b\ufeff]*|\d+[.)])\s*", limpio_txt)
             if p.strip()
         ]
         # cada trozo puede traer varias líneas sin viñeta: se separan también
@@ -11461,7 +11461,7 @@ def _parece_lista_medicamentos(texto: str) -> bool:
     # Va ANTES de los filtros de cortesía/reclamo: el «Gracias!» del encabezado hacía que el
     # mensaje se tratara como cortesía, se descartara la lista y el agente contestara SOLO el
     # último medicamento (provider 36, 2026-12-12 15:44).
-    if re.search(r"(?m)^\s*(?:[-•*·⁃]|\d+[.)])\s*\S", texto):
+    if re.search(r"(?m)^\s*(?:[-•*·⁃●○◦▪▫■□‣∙❖►▶◆◇][\u2060\u200b\ufeff]*|\d+[.)])\s*\S", texto):
         if len(_medicamentos_enumerados(texto)) >= 2:
             return True
 
