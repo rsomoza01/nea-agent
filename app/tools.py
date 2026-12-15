@@ -2730,6 +2730,30 @@ _SALES_NO_DISTINTIVAS = {
 }
 
 
+def _termino_es_de_la_receta(runtime: Any, nombre: str) -> bool:
+    """¿El término es uno de los medicamentos que el cliente pidió (receta o lista)?
+
+    Compara contra los términos que el backstop extrajo de la receta y, como red de
+    seguridad, contra el texto del cliente (con tolerancia a tildes y plural).
+    """
+    termino = _normalizar_tildes((nombre or "").strip().lower())
+    if not termino:
+        return False
+    for pedido in getattr(runtime, "medicamentos_receta", None) or []:
+        pedido_n = _normalizar_tildes(str(pedido or "").strip().lower())
+        if not pedido_n:
+            continue
+        if pedido_n == termino or _mismo_producto(nombre, str(pedido)):
+            return True
+        # «acetaminofen» ⊂ «acetaminofen 500 mg» y al revés.
+        if pedido_n in termino or termino in pedido_n:
+            return True
+    texto = _normalizar_tildes(str(getattr(runtime, "texto_cliente", "") or "").lower())
+    if texto and termino and termino in texto:
+        return True
+    return False
+
+
 def _faltan_del_nombre(faltan: list[str]) -> list[str]:
     """Palabras que faltan y que son parte del NOMBRE (no una variante, forma ni dosis).
 
@@ -2874,6 +2898,8 @@ class ToolRuntime:
         # EL TURNO VIENE DE UNA RECETA (OCR o lista recetada): cada línea es un medicamento
         # que el cliente pide. La capa de comprensión NO puede vetar esas búsquedas.
         self.en_receta = False
+        # …y solo ESAS: la lista de términos de la receta, para no autorizar ocurrencias.
+        self.medicamentos_receta: list[str] = []
         # Opciones que el cliente YA vio en el turno anterior (para no repetir la lista).
         self.opciones_previas_turno: list[dict[str, Any]] = []
         # FAMILIAS DE FORMA YA NEGADAS en el turno («no tengo ácido fólico en jarabe»).
@@ -3515,15 +3541,26 @@ class ToolRuntime:
         # un medicamento que el catálogo tiene seis veces. En una receta no hay nada que
         # interpretar: lo que está escrito es lo que se pide.
         if getattr(self, "en_receta", False) and clave:
-            autorizados.add(clave)
-            self.intent_autorizado = True
-            self.intent_fuente = "receta"
-            self.intent_acto = "consulta_medicamento"
+            # SOLO LOS MEDICAMENTOS DE LA RECETA, no cualquier término. Con el permiso
+            # abierto, el MODELO aprovechaba para buscar lo que se le antojara dentro del
+            # mismo turno y el resultado entraba en la respuesta: «⚠️ No tengo ELECTRICO.
+            # ¿Escribías ELECTRODO?» encabezando una lista de cinco medicamentos que no
+            # tenían nada que ver (provider 36, 2026-12-15).
+            _es_de_la_receta = _termino_es_de_la_receta(self, nombre)
+            if _es_de_la_receta:
+                autorizados.add(clave)
+                self.intent_autorizado = True
+                self.intent_fuente = "receta"
+                self.intent_acto = "consulta_medicamento"
+                logger.info(
+                    "búsqueda autorizada por la receta: '%s' — cada línea de la receta es un "
+                    "medicamento que el cliente pide", nombre,
+                )
+                return None
             logger.info(
-                "búsqueda autorizada por la receta: '%s' — cada línea de la receta es un "
-                "medicamento que el cliente pide", nombre,
+                "búsqueda NO autorizada: '%s' no está en la receta ni en el mensaje del "
+                "cliente — se sigue por la capa", nombre,
             )
-            return None
         # 1b) El MISMO producto con otro formato («losartan 50 mg» después de aprobar
         # «losartan 50»): el modelo solo añadió la dosis o el sufijo del catálogo, no
         # cambió de medicamento → tampoco paga llamada.

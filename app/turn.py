@@ -3160,6 +3160,7 @@ async def _tool_loop(
                     # Cada línea de la receta es una consulta: la capa de comprensión no
                     # veta estos términos (negó 'acetaminofen' en una receta real).
                     runtime.en_receta = True
+                    runtime.medicamentos_receta = list(medicamentos)
                     # (titulo, productos, nombre que pidió el cliente)
                     grupos: list[tuple[str, list[dict[str, Any]], str]] = []
                     # Medicamentos cuya lista es la MISMA del turno anterior: se nombran, no
