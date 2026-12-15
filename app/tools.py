@@ -2677,6 +2677,18 @@ def _sin_proposito(texto: str) -> tuple[str, str]:
     return limpio, proposito
 
 
+# SALES Y ÉSTERES: forman parte del nombre químico pero el catálogo casi nunca los escribe.
+# «acetato de ciproterona» → el catálogo tiene «CIPROTERONA+ETINILESTRADIOL» y el aviso decía
+# «No tengo ACETATO DE CIPROTERONA 0.035 MG» con el producto justo debajo.
+_SALES_NO_DISTINTIVAS = {
+    "acetato", "clorhidrato", "hidrocloruro", "sodico", "sodica", "potasico", "potasica",
+    "calcico", "calcica", "fosfato", "succinato", "tartrato", "maleato", "besilato",
+    "mesilato", "fumarato", "hemifumarato", "dipropionato", "valerato", "furoato",
+    "propionato", "sulfato", "nitrato", "citrato", "gluconato", "lactato", "bromuro",
+    "yoduro", "base", "sal",
+}
+
+
 def _faltan_del_nombre(faltan: list[str]) -> list[str]:
     """Palabras que faltan y que son parte del NOMBRE (no una variante, forma ni dosis).
 
@@ -2691,6 +2703,7 @@ def _faltan_del_nombre(faltan: list[str]) -> list[str]:
         and not re.search(r"\d", w)
         and w not in _VARIANTES_DE_MARCA
         and w not in _PRESENTACION
+        and w not in _SALES_NO_DISTINTIVAS
     ]
 
 
