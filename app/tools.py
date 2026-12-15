@@ -2815,6 +2815,8 @@ class ToolRuntime:
         self.no_hay_con_ese_nombre = False
         # «para hacer crecer el cabello»: se quitó del término y se recuerda para contestar.
         self.proposito_pedido = ""
+        # Marca que pidió el cliente («marca ci farma»), para avisar si no es la que hay.
+        self.marca_pedida_turno = ""
         # EL TURNO VIENE DE UNA RECETA (OCR o lista recetada): cada línea es un medicamento
         # que el cliente pide. La capa de comprensión NO puede vetar esas búsquedas.
         self.en_receta = False
@@ -3691,6 +3693,27 @@ class ToolRuntime:
         # recibe el término, «para» y «hacer» ya se filtraron como muletillas y quedaba
         # 'aceite crecer cabello' (el corrector llegaba a proponer 'caballero').
         _termino, _proposito = _sin_proposito(str(args.get("nombre") or ""))
+        # LA MARCA NO ES PARTE DEL NOMBRE BUSCABLE: «ciproterona ci farma» no existe en el
+        # catálogo y solo produce «No tengo CIPROTERONA FARMA». Se quita del término y se
+        # recuerda para avisar de que la que hay es de otro laboratorio.
+        _m = re.search(
+            r"\b(?:marcas?|laboratorios?)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9 .-]{1,26})",
+            _termino,
+            re.IGNORECASE,
+        )
+        if _m:
+            _marca = " ".join(
+                w.strip(" .,;:?!")
+                for w in _m.group(1).split()
+                if w.strip(" .,;:?!")
+                and w.lower() not in {"de", "del", "la", "el", "los", "las", "por", "para", "que", "y", "o"}
+            )
+            if _marca:
+                self.marca_pedida_turno = _marca
+                _termino = (_termino[:_m.start()] + _termino[_m.end():]).strip(" ,.;-")
+                logger.info(
+                    "buscar_medicamento: marca pedida «%s» — se busca '%s'", _marca, _termino
+                )
         self.proposito_pedido = _proposito
         if _proposito:
             logger.info(

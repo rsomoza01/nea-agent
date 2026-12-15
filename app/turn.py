@@ -7170,6 +7170,8 @@ def _con_aviso_de_marca(texto: str, runtime: Any) -> str:
         return texto
     marca = _marca_pedida(getattr(runtime, "texto_cliente", "") or "")
     if not marca:
+        marca = str(getattr(runtime, "marca_pedida_turno", "") or "")
+    if not marca:
         return texto
     productos = getattr(runtime, "last_products", None) or []
     if not productos:
