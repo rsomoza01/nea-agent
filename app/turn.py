@@ -1119,8 +1119,14 @@ async def run_turn(
             "backstop precio inventado: el LLM citó un precio falso pese a %d productos — reemplazo con lista real",
             len(runtime.last_products),
         )
+        # TODOS los productos obtenidos en el turno, no solo los de la última búsqueda:
+        # en una lista de cinco medicamentos, reemplazar el texto con `last_products` dejaba
+        # uno y los otros cuatro desaparecían (test A4 de `test_tool_loop_respaldo`).
+        _todos = list(
+            getattr(runtime, "productos_turno", None) or runtime.last_products
+        )
         final_text = _lista_con_aviso(
-            runtime.last_products,
+            _todos,
             runtime.last_products_term or runtime.last_term or "",
             "\n\n" + MENSAJE_SUGERIDO_CARRITO,
         )
