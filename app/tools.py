@@ -982,7 +982,12 @@ _VIAS_ADMINISTRACION = {
 # TOKEN CON DECIMAL: '12,5' y '12.5' son UNA concentración. Con `[a-z0-9]+` se partían en
 # '12' y '5', la dosis se leía como '5 mg' y el mensaje avisaba "No tengo de 5 mg. Lo tengo en:
 # 12.5 mg" sobre un producto de 12,5 mg (provider 32, 2026-10-30).
-_RE_TOKEN_CON_DECIMAL = re.compile(r"[a-záéíóúüñ0-9]+(?:[.,]\d+)?")
+# La dosis COMPUESTA («crisomet 50/500») es un solo token: al partirla en «50» y «500» el
+# término se quedaba en «crisomet 50» y el aviso contestaba «No tengo de 500 mg. Lo tengo en:
+# 50 mg» sobre un producto que es 50/850.
+_RE_TOKEN_CON_DECIMAL = re.compile(
+    r"[a-záéíóúüñ0-9]+(?:[.,]\d+)?(?:/\d+(?:[.,]\d+)?)?"
+)
 
 
 def _tokens_con_decimal(texto: str) -> list[str]:
@@ -1765,6 +1770,29 @@ def _extraer_dosis(texto: str) -> str:
     """
     if not texto:
         return ""
+    # DOSIS COMPUESTA: «crisomet 50/500 mg» → «50/500 mg». El par entero es la
+    # concentración de una combinación (sitagliptina 50 + metformina 500); quedarse con el
+    # primer número hacía que el aviso hablara de una dosis que el cliente nunca pidió.
+    _mc = re.search(
+        r"\b(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)\s*(mg|mcg|g|gr|ml|cc|ui)\b",
+        texto.lower(),
+    )
+    if _mc:
+        return (
+            f"{_mc.group(1).replace(',', '.')}/{_mc.group(2).replace(',', '.')} "
+            f"{_mc.group(3).replace('.', '')}"
+        )
+    # El par SIN unidad también es una dosis compuesta («crisomet 50/500»): el catálogo la
+    # escribe en mg y el cliente omite la unidad.
+    _mc_sin = re.search(
+        r"\b(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)\b(?!\s*(?:mg|mcg|g|gr|ml|cc|ui))",
+        texto.lower(),
+    )
+    if _mc_sin:
+        return (
+            f"{_mc_sin.group(1).replace(',', '.')}/"
+            f"{_mc_sin.group(2).replace(',', '.')}"
+        )
     m = re.search(
         r"\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|g|gr|ml|cc|ui|u\.i\.)\b",
         texto.lower(),

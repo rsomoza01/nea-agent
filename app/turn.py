@@ -10821,7 +10821,7 @@ def _avisos_de_lista(productos: list[dict[str, Any]], term: str) -> tuple[str, s
 # La unidad es de DOSIS o peso; nunca TAB/CAP, que son envase.
 _RE_CONCENTRACION_DE_NOMBRE = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*(mg|mcg|g|gr|ml|cc|ui)\b"
-    r"(?:\s*/\s*(\d+(?:[.,]\d+)?)\s*(ml|cc|g|gr)\b)?",
+    r"(?:\s*/\s*(\d+(?:[.,]\d+)?)\s*(ml|cc|g|gr|mg|mcg|ui)\b)?",
     re.IGNORECASE,
 )
 
@@ -11197,6 +11197,37 @@ def _aviso_dosis_agotada(products: list[dict[str, Any]], dosis: str) -> str:
     if not dosis or not products:
         return ""
     objetivo = dosis.replace(",", ".").strip()
+    # ── DOSIS COMPUESTA: «50/500» (sitagliptina 50 + metformina 500) ──────────────────
+    #
+    # Se compara el PAR. Antes se leía solo el primer número y el aviso decía «No tengo de
+    # 500 mg. Lo tengo en: 50 mg» sobre CRISOMET 50MG/850MG: dos cifras inventadas y ninguna
+    # cierta (provider 36, 2026-12-15). Lo correcto es «no tengo 50/500; lo tengo en 50/850».
+    _m_comp = re.match(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", objetivo)
+    if _m_comp:
+        _pedido = f"{_m_comp.group(1)}/{_m_comp.group(2)}"
+        _pares: list[str] = []
+        for p in products:
+            _titulo = str(p.get("producto") or p.get("nombre") or p.get("title") or "")
+            _conc = _concentracion_de_nombre(_titulo)
+            _mc = re.match(r"(\d+(?:[.,]\d+)?)\s*[a-z]*\s*/\s*(\d+(?:[.,]\d+)?)", _conc)
+            if not _mc:
+                continue
+            _par = f"{_mc.group(1).replace(',', '.')}/{_mc.group(2).replace(',', '.')}"
+            if _par not in _pares:
+                _pares.append(_par)
+        if not _pares or _pedido in _pares:
+            return ""
+        # OJO con el orden: «g» antes que «mg» captura la g de «mg». Y con \b para no
+        # quedarse con el final de otra unidad.
+        _otra_unidad = re.search(
+            r"\b(mcg|mg|gr|g|ml|cc|ui)\b", objetivo, re.IGNORECASE
+        )
+        _unidad = _otra_unidad.group(1) if _otra_unidad else "mg"
+        return (
+            f"⚠️ No tengo de {_pedido}{(' ' + _unidad) if _unidad else ''}. "
+            f"Lo tengo en: {', '.join(_pares)}"
+            f"{(' ' + _unidad) if _unidad else ''}."
+        )
     m = re.match(r"(\d+(?:\.\d+)?)", objetivo)
     if not m:
         return ""
