@@ -907,8 +907,23 @@ async def run_turn(
     # Se hace ANTES del modelo y se le entrega el resultado: el primer viaje al modelo
     # (~4-5 s) solo servía para decidir la herramienta cuando el mensaje ya dice qué
     # medicamento se busca. Cualquier duda → None y decide el modelo.
+    # ── LISTA O RECETA: se busca todo ANTES del modelo ────────────────────────────────
+    _terminos_lista = _preseleccion_lista(user_text, runtime, farmacia)
+    if _terminos_lista:
+        runtime.en_receta = True
+        runtime.medicamentos_receta = list(_terminos_lista)
+        logger.info(
+            "pre-búsqueda de lista: %d medicamento(s) — el modelo solo redacta (%s)",
+            len(_terminos_lista), _terminos_lista[:6],
+        )
+        for _t in _terminos_lista:
+            try:
+                _res = await runtime.execute("buscar_medicamento", {"nombre": _t})
+                _append_forced_tool(messages, "buscar_medicamento", {"nombre": _t}, _res)
+            except Exception as exc:  # noqa: BLE001 — si falla, el backstop decide
+                logger.warning("pre-búsqueda de lista falló en '%s' (%s)", _t, exc)
     _termino_pre = _preseleccion_simple(user_text, runtime, farmacia)
-    if _termino_pre:
+    if _termino_pre and not _terminos_lista:
         try:
             _res_pre = await runtime.execute(
                 "buscar_medicamento", {"nombre": _termino_pre}
@@ -6426,6 +6441,35 @@ def _es_fragmento_de_proposito(termino: str) -> bool:
     if not palabras:
         return False
     return all(w in _PALABRAS_DE_PROPOSITO for w in palabras)
+
+
+def _preseleccion_lista(user_text: str, runtime, farmacia: bool) -> list[str]:
+    """Medicamentos de una lista/receta, para buscarlos ANTES del modelo.
+
+    Un turno de cinco medicamentos medía así (provider 36, 2026-12-15): 7 s de primer viaje al
+    modelo solo para decidir buscar, ~10 s buscando los cinco, y después el backstop los volvía
+    a consultar (cacheado) y el modelo redactaba otros 9 s. Total 37,6 s.
+
+    Si la lista se detecta al entrar, las búsquedas se hacen de una vez y al modelo se le
+    entregan hechas: su primer viaje desaparece y no repite trabajo.
+    """
+    if not farmacia or not user_text:
+        return []
+    texto = _sin_proposito(user_text.strip())[0]
+    if len(texto) > 600:
+        return []
+    try:
+        meds = _medicamentos_enumerados(texto) or _medicamentos_por_dosis(texto)
+    except Exception:  # noqa: BLE001
+        return []
+    meds = [m.strip() for m in meds if m and m.strip()]
+    meds = [m for m in meds if not _es_fragmento_de_proposito(m)]
+    if len(meds) < 2:
+        return []
+    # Un solo término útil no es una lista; y «LISTO», «quiero 2 cajas» no son medicamentos.
+    if _RE_ACCION_DE_PEDIDO.search(texto):
+        return []
+    return meds[:12]
 
 
 def _preseleccion_simple(user_text: str, runtime, farmacia: bool) -> str | None:
