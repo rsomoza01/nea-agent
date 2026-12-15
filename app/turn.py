@@ -9821,6 +9821,14 @@ _RE_SEP_LISTA = re.compile(
     #     "Precio de la macrodantina?? Voy a querer una vitamina C de la opción 9"
     # se buscaba como UN medicamento ('macrodantina vitamina c 9') y el cliente recibía
     # "⚠️ No tengo MACRODANTINA VITAMINA C 9".
+    # VIÑETAS COMO SEPARADOR, no solo como prefijo de línea.
+    #
+    # WhatsApp a veces entrega la lista en UNA sola línea:
+    #   «Precio de ●Crisomet 50/500 ●Glimepiride 4mg ●Tensomax l.p. 60mg ●Candesartan
+    #    32mg ●Empaglifozina 25mg»
+    # Al no partir por «●», «CRISOMET 50 GLIMEPIRIDE 4MG» quedaba como UN medicamento
+    # inexistente y la clienta recibía dos de cinco (provider 36, 2026-12-15).
+    r"|[●○◦▪▫■□‣∙❖►▶➤➢➣➥➦→◆◇•·⁃]+"
     r"|[?!]+",
     re.IGNORECASE,
 )
@@ -11674,7 +11682,8 @@ def _lineas_lista_medicamentos(texto: str) -> list[str]:
     # La coma decimal NO es un separador: 'bisoprolol 2,5 mg' es UN medicamento.
     t = _coma_decimal(t)
     for linea in (l.strip() for l in t.splitlines() if l.strip()):
-        for trozo in re.split(r"[,;]+", linea):
+        # La viñeta separa ítems aunque vengan en la misma línea («●A ●B ●C»).
+        for trozo in re.split(r"[,;]+|[●○◦▪▫■□‣∙❖►▶➤➢➣➥➦→◆◇•·⁃]+", linea):
             trozo = trozo.strip()
             if not trozo:
                 continue
