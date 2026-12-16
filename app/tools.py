@@ -946,6 +946,19 @@ _CATEGORIAS_TERAPEUTICAS = {
 # Caso real (provider 32, 2026-10-29 09:46):
 #   "Una crema para cabello rizado" → 20 artículos de peluquería (cepillos, rociadores)
 #   "Para adultos"                  → pañales, cánulas nasales, preservativos, relojes
+# ORIGEN Y PROCEDENCIA NO SON EL PRODUCTO.
+#
+# «Losartan de 100 no india»: el cliente ponía una CONDICIÓN («no de la India») y el guard
+# contestó «⚠️ No tengo LOSARTAN DE 100 NO INDIA… no te lo ofrezco», dejándolo sin nada. Un país
+# no es el nombre del fármaco, y el catálogo ni siquiera trae el país de origen.
+_ORIGEN_NO_PRODUCTO = frozenset({
+    "india", "indio", "indios", "indias", "china", "chino", "chinos", "china",
+    "nacional", "nacionales", "importado", "importada", "importados", "importadas",
+    "americano", "americana", "europeo", "europea", "colombiano", "colombiana",
+    "brasilero", "brasileño", "brasilena", "alemán", "aleman", "alemana", "coreano",
+    "coreana", "origen", "procedencia", "pais", "país", "extranjero", "extranjera",
+})
+
 _ATRIBUTOS_NO_PRODUCTO = frozenset({
     # partes del cuerpo / del cabello
     "cabello", "pelo", "piel", "cara", "rostro", "manos", "pies", "unas", "uñas", "dientes",
@@ -5348,6 +5361,7 @@ class ToolRuntime:
                             and not re.search(r"\d", w)
                             and w not in _MULETILLAS_CONVERSACION
                             and w not in _PRESENTACION
+                            and w not in _ORIGEN_NO_PRODUCTO
                             and not re.search(
                                 rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p
                             )

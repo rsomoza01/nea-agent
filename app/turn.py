@@ -57,6 +57,7 @@ from app.tools import (
     _sin_proposito,
     _SALES_NO_DISTINTIVAS,
     _PRESENTACION as _PRESENTACION_T,
+    _ORIGEN_NO_PRODUCTO,
     _MULETILLAS_CONVERSACION as _MULETILLAS_T,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
@@ -1677,6 +1678,8 @@ async def run_turn(
         clean = _sin_productos_de_otro_farmaco(clean, runtime)
         # Varias capas pueden negar lo mismo: al cliente se le dice UNA vez.
         clean = _un_solo_aviso_de_falta(clean)
+        # Un encabezado sin opciones debajo («LOSARTAN» y nada más) no dice nada.
+        clean = _sin_encabezado_huerfano(clean)
         # «Lo tengo en: …» sin lista que lo respalde no le sirve al cliente: si no hay
         # ninguna opción (💊) en el mensaje, esa coletilla se cae.
         if "💊" not in clean:
@@ -7624,6 +7627,36 @@ def _solo_el_match_exacto(texto: str, runtime: Any) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
 
 
+def _sin_encabezado_huerfano(texto: str) -> str:
+    """Quita un encabezado en mayúsculas que se quedó sin ninguna opción debajo.
+
+    Vista en producción (provider 36, 2026-12-16 13:08):
+
+        LOSARTAN
+
+           Ejemplo: quiero 2 cajas de la opción 3
+
+    El grupo se quedó vacío al descartar sus productos y el título sobrevivió.
+    """
+    if not texto or "💊" in texto:
+        return texto
+    lineas = texto.splitlines()
+    fuera: set[int] = set()
+    for i, ln in enumerate(lineas):
+        t = ln.strip()
+        if not t or t.startswith(("$", "👉", "🛒", "✅", "ℹ️", "⚠️", "💊")) or "Ejemplo:" in t:
+            continue
+        palabras = [w for w in _palabras_de(t) if len(w) >= 3]
+        # Un encabezado: todo en mayúsculas, sin signos de prosa y con 1-4 palabras.
+        if t == t.upper() and 1 <= len(palabras) <= 4 and re.fullmatch(r"[A-ZÁÉÍÓÚÑ0-9 ./%+-]+", t):
+            fuera.add(i)
+    if not fuera:
+        return texto
+    logger.info("respuesta: %d encabezado(s) sin opciones — se quitan", len(fuera))
+    quedan = [ln for i, ln in enumerate(lineas) if i not in fuera]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
+
+
 def _grupos_con_el_encabezado_correcto(texto: str) -> str:
     """Cada grupo solo puede listar productos que nombren lo del ENCABEZADO.
 
@@ -7738,6 +7771,13 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
     if not texto or "💊" not in texto or not runtime:
         return texto
     cliente = str(getattr(runtime, "texto_cliente", "") or "").strip()
+    # La CONDICIÓN negativa no es parte del nombre: «losartan de 100 NO INDIA» pedía losartan
+    # 100 mg sin importar de la India, y el guard lo dejó sin nada.
+    cliente = re.sub(
+        r"\b(?:que\s+)?(?:no|sin|menos|nada\s+de)\s+\w+", " ", cliente, flags=re.IGNORECASE
+    ).strip()
+    if not cliente:
+        return texto
     # Solo mensajes de UN producto. En una lista, las palabras de los demás medicamentos
     # también «faltarían» y se llevarían por delante las listas buenas: el respaldo de
     # «busco losartan 50 mg y amoxicilina 500 mg» quedó vacío (lo cazó
@@ -7762,6 +7802,7 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
             or palabra in _MULETILLAS_T
             or palabra in _SALES_NO_DISTINTIVAS
             or palabra in _PALABRAS_DE_PROPOSITO
+            or palabra in _ORIGEN_NO_PRODUCTO
             # Verbos de la CONSULTA («busco», «necesito», «quisiera»): no son el producto.
             or _es_palabra_del_motivo(palabra)
             or palabra in {"buscar", "busca", "buscando", "quiero", "queria", "quería"}
