@@ -3675,8 +3675,13 @@ async def _tool_loop(
                                     ctx,
                                     runtime._conv.id,
                                     runtime._crm_conv_id,
-                                    _con_confirmacion_carrito(
-                                        _titulo_sin_dosis_negada(receta_final), runtime
+                                    _un_solo_aviso_de_falta(
+                                        _grupos_con_el_encabezado_correcto(
+                                            _con_confirmacion_carrito(
+                                                _titulo_sin_dosis_negada(receta_final),
+                                                runtime,
+                                            )
+                                        )
                                     ),
                                 )
                         receta_final = _formatear_receta(
@@ -3697,6 +3702,11 @@ async def _tool_loop(
                         # post-proceso de `run_turn`.
                         receta_final = _con_aviso_de_equivalencias(receta_final, runtime)
                         receta_final = _sin_unicidad_contradicha(receta_final, runtime)
+                        # Cada grupo, solo con los productos que nombran su encabezado: en una
+                        # receta de varias vitaminas se colaban tres B12 bajo TIAMINA B1
+                        # (provider 36, 2026-12-16) porque este camino no pasa por run_turn.
+                        receta_final = _grupos_con_el_encabezado_correcto(receta_final)
+                        receta_final = _un_solo_aviso_de_falta(receta_final)
                         # GUARDAR LO QUE SE MOSTRÓ. La receta se envía directo y NO pasa por
                         # el final de `run_turn`, así que la lista no quedaba persistida: el
                         # turno siguiente no sabía qué se había mostrado y volvía a pegar el
