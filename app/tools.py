@@ -5493,7 +5493,15 @@ class ToolRuntime:
                 for w in _normalizar_tildes(
                     (_termino_sin_forma(nombre_pedido) or nombre_pedido).lower()
                 ).split()
-                if len(w) >= 3 and w not in _MULETILLAS_CONVERSACION and w not in _PRESENTACION
+                if len(w) >= 3
+                and w not in _MULETILLAS_CONVERSACION
+                and w not in _PRESENTACION
+                # La FORMA y el SEGMENTO no son el nombre: «azitromicina pediátrica en
+                # suspensión» está en el catálogo como AZITROMICINA 200MG/5ML.
+                and not _es_forma_farmaceutica(w)
+                and w not in _ATRIBUTOS_NO_PRODUCTO
+                and w not in _ORIGEN_NO_PRODUCTO
+                and w not in _PALABRAS_DE_CONSULTA_TOOLS
             ]
             # Una palabra del pedido que NO aparece en ningún título (con tolerancia a typos)
             # significa que esa variante no existe: HEPAFOL **B12** → solo hay HEPAFOL a secas,
@@ -5501,7 +5509,14 @@ class ToolRuntime:
             _faltan_palabras = [
                 w
                 for w in _palabras_pedidas
-                if not re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p)
+                # LA DOSIS NO ES UN NOMBRE. «azitromicina suspensión 200 mg/5 ml» se marcaba
+                # «no está en ningún título: ['200', 'mg/5']» porque el título trae
+                # «200MG/5ML» como un solo token; y de ahí se descartaba el producto que SÍ
+                # era (provider 36, 2026-12-16 21:00).
+                if not re.fullmatch(r"[\d/.]+", w)
+                and w not in _TOKENS_DE_DOSIS
+                and w not in _UNIDADES_EVIDENCIA
+                and not re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p)
                 and not any(
                     difflib.SequenceMatcher(None, w, t).ratio() >= 0.85
                     for t in _titulos_p.split()
