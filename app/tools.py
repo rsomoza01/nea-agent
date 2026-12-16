@@ -5522,8 +5522,14 @@ class ToolRuntime:
                 _mostrado = re.sub(
                     r"\s+(?:PARA|DE|DEL|CON|EN|POR|Y|O)\s*$",
                     "",
-                    (_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper(),
-                ) or (_termino_sin_forma(nombre_pedido) or nombre_pedido).strip().upper()
+                    # Sin el segmento ni el relleno: «No tengo AZITROMICINA EN PEDIATRICA»
+                    # (provider 36, 2026-12-16 16:26).
+                    _termino_para_mostrar(
+                        _termino_sin_forma(nombre_pedido) or nombre_pedido
+                    ).strip().upper(),
+                ) or _termino_para_mostrar(
+                    _termino_sin_forma(nombre_pedido) or nombre_pedido
+                ).strip().upper()
                 _par_alias = getattr(self, "alias_usado", None)
                 # ── ¿FALTA UNA PALABRA DE NOMBRE O SOLO UNA VARIANTE? ────────────────
                 #
