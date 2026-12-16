@@ -573,6 +573,15 @@ _MULETILLAS_CONVERSACION = {
     "ver", "aver", "ve", "vea", "veamos", "mira", "mire", "fijate", "revisa", "si",
     # trato y relleno
     "amiga", "amigo", "senor", "senora", "porfa", "favor", "solo", "solamente",
+    # SALUDO Y CORTESÍA: no son medicamentos. Caso real (provider 36, 2026-12-16 07:18):
+    # «Bendición mis señores 🙏 necesito precio de…» contestado con
+    #     ⚠️ No disponibles en el catálogo: SEÑORES, …, AGRADECIDA
+    # El cliente lee que la farmacia «no tiene» un señor y una agradecida.
+    "senores", "señores", "senoras", "señoras", "bendicion", "bendición", "bendiciones",
+    "agradecida", "agradecido", "agradecidas", "agradecidos", "gracias", "dios",
+    "doctor", "doctora", "doctores", "licenciada", "licenciado", "hermano", "hermana",
+    "familia", "mis", "muchas", "mucho", "gusto", "saludos", "saludo", "buenas", "buenos",
+    "tardes", "noches", "estimada", "estimado", "apreciada", "apreciado", "cordial",
     "pregunte", "preguntaba", "consulta", "consultita", "duda", "dime",
     # unidades de empaque (una cantidad no es un producto)
     "caja", "cajas", "unidad", "unidades", "blister", "blisters", "blíster", "blísters",
@@ -952,7 +961,11 @@ _ATRIBUTOS_NO_PRODUCTO = frozenset({
 # provider 36, Blanca Obando, 2026-12-13).
 _NUNCA_CORREGIR_A = frozenset(
     {"careta", "caretas", "visera", "viseras", "protector", "facial", "juguete",
-     "juguetes", "pilas", "pañal", "panal", "panales", "pañales"}
+     "juguetes", "pilas", "pañal", "panal", "panales", "pañales",
+     # BENFOTIAMINA ≠ BENCIDAMINA. El corrector las emparejó por ratio 0.783 y el cliente que
+     # pidió el precio de la benfotiamina recibió un enjuague bucal (provider 36, 2026-12-16).
+     # Si no está en el catálogo, se dice; el cruce por principio activo ofrece la B1 real.
+     "benfotiamina", "benfotiamine", "bencidamina", "bencidamina"}
 )
 
 # VÍA DE ADMINISTRACIÓN — NO ES UN MEDICAMENTO.
@@ -4954,6 +4967,11 @@ class ToolRuntime:
                 # el catálogo de medicamentos (provider 36, Blanca Obando, 2026-12-13).
                 and token_ok.lower() not in _NUNCA_CORREGIR_A
                 and token_ok.lower() not in _MULETILLAS_CONVERSACION
+                # UN TYPO CONSERVA EL ARRANQUE: 'tiamina' → 'vitamina' puntúa 0.800 y colaba
+                # tres VITAMINA B12 bajo un encabezado TIAMINA B1 (provider 36, 2026-12-16).
+                # Los casos legítimos conservan prefijo: 'hidrocoticida'→'hidroclorotiazida',
+                # 'cardevidol'→'carvedilol'.
+                and nucleo_typo[:3] == token_ok.lower()[:3]
             ):
                 term_corregido = (
                     f"{prefijo_typo} {token_ok}".strip() if prefijo_typo else token_ok
