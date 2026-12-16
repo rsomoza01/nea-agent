@@ -1661,6 +1661,8 @@ async def run_turn(
         clean = _sin_unicidad_contradicha(clean, runtime)
         # Si la lista es la MISMA que el cliente acaba de ver, no se le pega otra vez.
         clean = _sin_lista_repetida(clean, runtime)
+        # Y no se niega lo que el mensaje anterior cotizó.
+        clean = _sin_contradecir_lo_mostrado(clean, runtime)
         # Si pidió una MARCA y la que hay es de otro laboratorio, se dice.
         clean = _con_aviso_de_marca(clean, runtime)
         # Un grupo solo lista productos que nombren lo del encabezado.
@@ -7150,6 +7152,114 @@ def _sin_unicidad_contradicha(texto: str, runtime: Any) -> str:
     return re.sub(r"\n{3,}", "\n\n", salida).strip()
 
 
+_RE_NEGATIVA = re.compile(
+    r"\b(?:no\s+(?:la|lo|las|los)\s+)?(?:no\s+)?(?:tengo|tenemos|aparece|aparecen|est[áa]|"
+    r"se\s+encuentra|manejo|manejamos|hay)\b",
+)
+_RE_NO_APARECE = re.compile(
+    r"(?:no\s+(?:la|lo|las|los)\s+)?no\s+(?:tengo|tenemos|aparece|est[áa]|se\s+encuentra|"
+    r"manejo|manejamos|hay)\b",
+    re.IGNORECASE,
+)
+
+
+def _nombres_mostrados(runtime: Any) -> list[tuple[str, str, str]]:
+    """(palabra_clave, título, precio) de lo que se mostró en el turno anterior."""
+    salida: list[tuple[str, str, str]] = []
+    for p in getattr(runtime, "opciones_previas_turno", None) or []:
+        if not isinstance(p, dict):
+            continue
+        titulo = str(p.get("producto") or p.get("nombre") or "").strip()
+        if not titulo:
+            continue
+        precio = ""
+        if p.get("precio") is not None:
+            precio = f"${_fmt_ve(p.get('precio'))}"
+            if p.get("precio_bs") is not None:
+                precio += f"  |  Bs {_fmt_ve(p.get('precio_bs'))}"
+        clave = ""
+        for w in _palabras_de(titulo):
+            if len(w) >= 5 and w not in _PRESENTACION_T and w not in _MULETILLAS_T:
+                clave = w
+                break
+        if clave:
+            salida.append((clave, titulo, precio))
+    return salida
+
+
+def _sin_contradecir_lo_mostrado(texto: str, runtime: Any) -> str:
+    """No negar un medicamento que el mensaje ANTERIOR mostró con precio.
+
+    Caso real (provider 36, 2026-12-16 08:04/08:05): el agente cotizó VITENOL y
+    «BERBERINA CAP 500 MG X60TAB HERBAPLANT $23,00»; el cliente contestó «Sí. Necesito esas
+    dos» y el turno siguiente dijo «la berberina no aparece en el catálogo, te la puedo dejar
+    encargada». Se contradice a sí mismo con 60 segundos de diferencia.
+
+    Si la respuesta niega algo que se mostró, esa frase se cae (el dato bueno está arriba, en
+    el historial del chat) y se añade la línea con el producto real.
+    """
+    if not texto:
+        return texto
+    mostrados = _nombres_mostrados(runtime)
+    if not mostrados:
+        return texto
+    cliente = _normalizar_tildes(str(getattr(runtime, "texto_cliente", "") or "").lower())
+    quitadas: list[str] = []
+    agregar: list[tuple[str, str]] = []
+    lineas = texto.splitlines()
+    for clave, titulo, precio in mostrados:
+        if clave not in cliente and clave not in _normalizar_tildes(texto.lower()):
+            continue
+        salida: list[str] = []
+        negado = False
+        for linea in lineas:
+            # Las líneas de la LISTA no se tocan (el «1.» de «💊 1.» no es un punto y aparte).
+            if _RE_LINEA_DE_LISTA.search(linea.strip()) or re.match(r"^\s*\$", linea):
+                salida.append(linea)
+                continue
+            # CLÁUSULA a cláusula: «De Vitenol sí tengo; la berberina no aparece» tiene una
+            # parte verdadera y una falsa, y solo se cae la falsa.
+            clausulas = re.split(r"(?<=[;!?])\s+|(?<=\.)\s+(?=[A-ZÁÉÍÓÚÑ¡¿])", linea)
+            quedan: list[str] = []
+            for cl in clausulas:
+                n = _normalizar_tildes(cl.lower())
+                # La negativa es de ESTE producto y no habla de una DOSIS: «no tengo de
+                # 1000 mg» sobre una presentación de 500 mg es correcto, no contradicción.
+                if (
+                    clave in n
+                    and _RE_NO_APARECE.search(cl)
+                    and not re.search(r"\d+\s*(?:mg|ml|g|gr|mcg|ui|%)", n)
+                ):
+                    negado = True
+                    quitadas.append(cl.strip()[:80])
+                    continue
+                quedan.append(cl)
+            if quedan:
+                salida.append(" ".join(quedan).strip())
+        if negado:
+            lineas = [ln for ln in salida if ln.strip()]
+            if not any(titulo in ln for ln in lineas):
+                agregar.append((titulo, precio))
+    if not quitadas:
+        return texto
+    logger.warning(
+        "respuesta: negaba %s que el mensaje anterior mostró con precio — se corrige",
+        quitadas,
+    )
+    if agregar:
+        n = 0
+        for j, ln in enumerate(lineas):
+            if re.match(r"^\s*💊\s*\d+\.", ln):
+                n += 1
+                lineas[j] = re.sub(r"💊\s*\d+\.", f"💊 {n}.", ln, count=1)
+        for titulo, precio in agregar:
+            n += 1
+            lineas.append(f"💊 {n}. {titulo}")
+            if precio:
+                lineas.append(f"   {precio}")
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lineas)).strip()
+
+
 def _sin_lista_repetida(texto: str, runtime: Any) -> str:
     """No volver a pegar la lista que el cliente acaba de ver.
 
@@ -7172,14 +7282,14 @@ def _sin_lista_repetida(texto: str, runtime: Any) -> str:
         return texto
     lineas = texto.splitlines()
     idx_lista = [i for i, ln in enumerate(lineas) if _RE_LINEA_DE_LISTA.search(ln.strip())]
-    if len(idx_lista) < 2:
+    if not idx_lista:
         return texto
     titulos: list[str] = []
     for i in idx_lista:
         m = re.match(r"^\s*💊\s*\d+\.\s*(.+)$", lineas[i].strip())
         if m:
             titulos.append(m.group(1).strip())
-    if len(titulos) < 2:
+    if not titulos:
         return texto
     ya_vistos = sum(
         1 for t in titulos if _clave_producto({"producto": t}) in claves_previas
