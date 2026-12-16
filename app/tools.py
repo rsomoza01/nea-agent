@@ -3046,6 +3046,9 @@ class ToolRuntime:
         # inicializa aquí para que cualquier lectura del runtime —incluido
         # `_forma_del_pedido`— no reviente si el turno todavía no lo puso.
         self.texto_cliente: str = ""
+        # Lo marca `run_turn` con `_es_consulta_sin_compra`: si el cliente solo pregunta
+        # precios, `agregar_al_carrito` no toca el carrito.
+        self.es_consulta_de_precio: bool = False
         # SKU reales que el BACKSTOP ya agregó al carrito en ESTE turno (pre-LLM
         # o en-loop). El LLM luego vuelve a llamar agregar_al_carrito con los
         # mismos productos (pensa que debe confirmar la selección); sin esto, el
@@ -6134,6 +6137,21 @@ class ToolRuntime:
     # ------------------------------------------------------- carrito (FR-8) ---
 
     async def _agregar_al_carrito(self, args: dict[str, Any]) -> dict[str, Any]:
+        # El cliente preguntó precios de varios productos: NO está eligiendo. Si el modelo (o
+        # el backstop) intenta agregar, se le dice y no se toca el carrito.
+        if getattr(self, "es_consulta_de_precio", False):
+            logger.warning(
+                "carrito: '%s' es una consulta de precios, no una elección — no se agrega %s",
+                str(getattr(self, "texto_cliente", ""))[:40], args.get("producto"),
+            )
+            return {
+                "ok": False,
+                "error": "no_es_una_eleccion",
+                "detalle": (
+                    "el cliente está consultando precios, no eligiendo: dale la lista con "
+                    "precios y espera a que pida una opción"
+                ),
+            }
         product_id = str(args.get("productId") or "").strip()
         producto = str(args.get("producto") or "").strip()
         cantidad_raw = args.get("cantidad")

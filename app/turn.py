@@ -689,6 +689,10 @@ async def run_turn(
     # El mensaje del cliente, para que las tools puedan leer de ahí lo que el LLM quitó del
     # término de búsqueda (la FORMA: 'omeprazol en cápsulas' → término 'omeprazol').
     runtime.texto_cliente = user_text
+    # ¿PIDIÓ o solo PREGUNTÓ? «ME pueden decir precio: Adhesivo / Alcohol absoluto / Cefadroxilo»
+    # metió los cuatro adhesivos al carrito (provider 36, 2026-12-16 16:45). Sin señal de compra
+    # —ni número de opción, ni «cajas», ni «quiero/necesito/esas»— no se toca el carrito.
+    runtime.es_consulta_de_precio = _es_consulta_sin_compra(user_text)
     # Cargar el último producto consultado persistido en el turno anterior
     # (para el backstop de carrito cuando el cliente responde una cantidad).
     # Defensivo: asyncpg puede devolver JSONB como str si el codec no se aplicó.
@@ -4743,6 +4747,35 @@ def _clave_de_opcion(p: dict) -> str:
         if len(w) >= 5 and w not in _PRESENTACION_T and w not in _MULETILLAS_T:
             return w
     return ""
+
+
+_RE_PIDE_PRECIO = re.compile(
+    r"\b(?:precios?|cu[aá]nto\s+(?:cuesta|cuestan|sale|valen?)|cotiza\w*|"
+    r"me\s+pueden\s+decir|informaci[oó]n\s+de)\b",
+    re.IGNORECASE,
+)
+# OJO: una CANTIDAD no es una compra. «cuánto cuesta la caja de 10» pregunta por una
+# presentación, no pide diez cajas.
+_RE_SENAL_DE_COMPRA = re.compile(
+    r"\b(?:opci[oó]n|opciones|quiero|necesito|necesitamos|llevo|me\s+llevo|dame|deme|"
+    r"agrega\w*|a[ñn][aá]deme|suma\w*|esas|esos|ambas|ambos)\b",
+    re.IGNORECASE,
+)
+
+
+def _es_consulta_sin_compra(texto: str) -> bool:
+    """True si pide PRECIOS y no está eligiendo nada.
+
+    El modelo (y el backstop) llamaban `agregar_al_carrito` sobre una consulta de tres
+    medicamentos, y el cliente veía «✅ Agregado al carrito: 4 adhesivos» cuando solo quería
+    saber cuánto costaban.
+    """
+    if not texto:
+        return False
+    t = _normalizar_tildes(texto)
+    if not _RE_PIDE_PRECIO.search(t):
+        return False
+    return not _RE_SENAL_DE_COMPRA.search(t)
 
 
 def _extraer_eleccion_por_nombre(
