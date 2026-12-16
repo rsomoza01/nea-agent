@@ -1660,6 +1660,8 @@ async def run_turn(
         clean = _sin_lista_repetida(clean, runtime)
         # Si pidió una MARCA y la que hay es de otro laboratorio, se dice.
         clean = _con_aviso_de_marca(clean, runtime)
+        # Varias capas pueden negar lo mismo: al cliente se le dice UNA vez.
+        clean = _un_solo_aviso_de_falta(clean)
         # El saludo va arriba, no en medio de los avisos.
         clean = _saludo_al_principio(clean)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
@@ -7245,6 +7247,61 @@ def _con_aviso_de_marca(texto: str, runtime: Any) -> str:
     return aviso + "\n\n" + texto
 
 
+_RE_AVISO_FALTA = re.compile(r"^\s*[⚠️\u26a0\ufe0f]*\s*No tengo\b", re.IGNORECASE)
+
+
+def _un_solo_aviso_de_falta(texto: str) -> str:
+    """Deja UN «no tengo» cuando la respuesta trae varios.
+
+    Caso real (provider 36, 2026-12-15, foto de un suplemento de hierro):
+
+        ⚠️ No tengo HIERRO BISGLICINATO 65 MG POR PORCIÓN.
+        ⚠️ No tengo de 65 mg. Lo tengo en: 100 mg/5 ml.
+        ⚠️ No tengo HIERRO BISGLICINATO 65 MG PORCION. De HIERRO BISGLICINATO 65 MG hay esto:
+        HIERRO BISGLICINATO
+        💊 1. HIERRO SACAROSA 100MG/5ML AMP …
+
+    Tres negativas seguidas de lo mismo, cada una de una capa distinta (nombre, dosis,
+    variante). Se queda la MÁS INFORMATIVA (la más larga) y las demás se van; si alguna trae
+    el detalle «Lo tengo en: …» y la elegida no, ese detalle se conserva.
+    """
+    if not texto:
+        return texto
+    lineas = texto.splitlines()
+    idx = [i for i, ln in enumerate(lineas) if _RE_AVISO_FALTA.match(ln.strip())]
+    if len(idx) < 2:
+        return texto
+    avisos = [lineas[i].strip() for i in idx]
+    # La más informativa: la que más dice (nombre + dosis > solo dosis).
+    elegido = max(avisos, key=len)
+    detalle = ""
+    for a in avisos:
+        m = re.search(r"Lo tengo en:[^.]*\.", a)
+        if m and m.group(0) not in elegido:
+            detalle = m.group(0).strip()
+            break
+    if detalle and detalle not in elegido:
+        # «…hay esto:» ya lleva dos puntos: no se le pega un punto detrás.
+        elegido = (
+            f"{elegido} {detalle}" if elegido.rstrip().endswith(":")
+            else f"{elegido.rstrip('.')}. {detalle}"
+        )
+    nuevo: list[str] = []
+    puesto = False
+    for i, ln in enumerate(lineas):
+        if i in idx:
+            if not puesto:
+                nuevo.append(elegido)
+                puesto = True
+            continue
+        nuevo.append(ln)
+    logger.info(
+        "respuesta: %d avisos de «no tengo» se reducen a uno", len(idx)
+    )
+    limpio = "\n".join(nuevo)
+    return re.sub(r"\n{3,}", "\n\n", limpio).strip()
+
+
 def _saludo_al_principio(texto: str) -> str:
     """Sube el saludo a la primera línea.
 
@@ -10903,6 +10960,9 @@ def _concentracion_de_nombre(nombre: object) -> str:
 # nombre ('Medicamento Fexofenadina Clorhidrato Calox'). Caso real 2026-10-27.
 _PALABRAS_DE_CAJA = {
     "medicamento", "medicamentos", "generico", "genericos", "generica", "genericas",
+    # Etiqueta de un suplemento: «HIERRO BISGLICINATO 65 MG POR PORCIÓN» — «por porción» es
+    # la dosis por toma, no el nombre del producto.
+    "porcion", "porción", "porciones", "toma", "dosis", "diaria", "diario",
     # Etiquetas: el OCR devuelve el rótulo del campo pegado al nombre. Caso real: la misma
     # caja de FEXOFENADINA se leyó 'Nombre del Fexofenadina Clorhidrato Calox'.
     "nombre", "del", "descripcion", "producto", "presentacion",
