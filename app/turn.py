@@ -59,6 +59,7 @@ from app.tools import (
     _PRESENTACION as _PRESENTACION_T,
     _ORIGEN_NO_PRODUCTO,
     _es_forma_farmaceutica,
+    _termino_para_mostrar,
     _MULETILLAS_CONVERSACION as _MULETILLAS_T,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
@@ -7904,14 +7905,7 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
     # (provider 36, 2026-12-16 16:13).
     _prop = getattr(runtime, "proposito_pedido", "") or ""
     _cli_limpio = _sin_proposito(cliente)[0] if _prop else cliente
-    _palabras_validas = [
-        w
-        for w in _cli_limpio.split()
-        if _clave_busqueda(w) not in _MULETILLAS_T
-        and _clave_busqueda(w) not in _PALABRAS_DE_CONSULTA
-        and not _es_palabra_del_motivo(_clave_busqueda(w))
-    ]
-    _cli_limpio = " ".join(_palabras_validas).strip() or _cli_limpio
+    _cli_limpio = _termino_para_mostrar(_cli_limpio) or _cli_limpio
     termino = (
         _cli_limpio or getattr(runtime, "last_products_term", "") or cliente
     ).strip().upper()

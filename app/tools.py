@@ -2837,6 +2837,41 @@ def _es_forma_farmaceutica(palabra: str) -> bool:
     )
 
 
+# Copia mínima de las palabras de CONSULTA (en `turn.py` está la lista completa; aquí no se
+# puede importar porque `turn` importa `tools`).
+_PALABRAS_DE_CONSULTA_TOOLS = frozenset({
+    "hola", "buenas", "buenos", "buen", "buena", "tardes", "tarde", "noches", "dias", "dia",
+    "saludos", "tienen", "tiene", "hay", "habra", "venden", "manejan", "precio", "precios",
+    "cuanto", "cuesta", "vale", "costo", "favor", "porfa", "gracias", "disculpe", "disculpa",
+    "sirve", "sirven", "queda", "quedan", "trae", "traen", "tengo", "tienes", "funciona",
+    "sabe", "saben", "recomienda", "recomiendan", "atienden", "abren", "cierran", "aceptan",
+    # artículos y preposiciones: sobran en el aviso («No tengo LA AZITROMICINA»).
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "a", "en",
+})
+
+
+def _termino_para_mostrar(nombre: str) -> str:
+    """El término del aviso, sin saludo, precio ni descriptores.
+
+    «No tengo BUENA TARDE PRECIO DE LA AZITROMICINA PEDIÁTRICA» no es una frase que un humano
+    escriba: el aviso tiene que nombrar el medicamento, no el mensaje entero.
+    """
+    limpio = _sin_muletillas_iniciales(nombre)
+    palabras = []
+    for w in limpio.split():
+        clave = _clave_busqueda(w)
+        if clave in _MULETILLAS_CONVERSACION:
+            continue
+        if clave in _ATRIBUTOS_NO_PRODUCTO or clave in _ORIGEN_NO_PRODUCTO:
+            continue
+        if clave in _PALABRAS_DE_CONSULTA_TOOLS:
+            continue
+        if clave in _PALABRAS_DE_CONSULTA_TOOLS:
+            continue
+        palabras.append(w)
+    return " ".join(palabras).strip() or limpio
+
+
 def _sin_muletillas_iniciales(nombre: str) -> str:
     """Quita las palabras de RELLENO del principio del término.
 
@@ -5520,6 +5555,11 @@ class ToolRuntime:
                             # La FORMA es cómo viene, no qué es: el catálogo escribe
                             # «AZITROMICINA 200MG/5ML» y el cliente pide «jarabe».
                             and not _es_forma_farmaceutica(w)
+                            # «AZITROMICINA PEDIÁTRICA»: el segmento tampoco es el nombre, y
+                            # el catálogo la titula «AZITROMICINA 200MG/5ML» (provider 36,
+                            # 2026-12-16 16:20: negó una presentación que sí tiene).
+                            and w not in _ATRIBUTOS_NO_PRODUCTO
+                            and w not in _ORIGEN_NO_PRODUCTO
                             and not re.search(
                                 rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p
                             )

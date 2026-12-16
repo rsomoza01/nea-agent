@@ -66,3 +66,32 @@ def test_la_forma_pedida_no_es_palabra_del_nombre():
         proposito_pedido=None,
     )
     assert _sin_productos_de_otro_farmaco(lista, rt) == lista
+
+
+def test_el_aviso_nombra_el_medicamento_no_el_mensaje():
+    """«No tengo BUENA TARDE PRECIO DE LA AZITROMICINA PEDIÁTRICA» no es una frase humana."""
+    from app.tools import _termino_para_mostrar
+
+    assert _termino_para_mostrar(
+        "BUENA TARDE PRECIO DE LA AZITROMICINA PEDIÁTRICA"
+    ) == "AZITROMICINA"
+    assert _termino_para_mostrar("azitromicina jarabe ppr") == "azitromicina jarabe"
+
+
+def test_los_descriptores_no_invalidan_el_producto():
+    """«pediátrica» es el segmento, no el nombre: el catálogo la titula 200MG/5ML."""
+    from types import SimpleNamespace
+
+    from app.turn import _sin_productos_de_otro_farmaco
+
+    lista = (
+        "AZITROMICINA PEDIATRICA\n"
+        "💊 1. AZITROMICINA 200MG/5ML X15ML QUIM-FAR\n   $3,50  |  Bs 3.289,14"
+    )
+    rt = SimpleNamespace(
+        texto_cliente="Buena tarde precio de la Azitromicina pediátrica",
+        last_term="azitromicina",
+        last_products_term="",
+        proposito_pedido=None,
+    )
+    assert _sin_productos_de_otro_farmaco(lista, rt) == lista
