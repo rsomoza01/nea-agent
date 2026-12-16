@@ -3075,6 +3075,18 @@ async def _tool_loop(
                 # fuzzy en 'leda' ≈ 'seda' y el cliente recibió SUTURA SEDA.
                 # El contenido del cliente se detecta con _texto_cliente_sin_marcadores.
                 contenido_cliente = _texto_cliente_sin_marcadores(user_text)
+                # RECETA OCR EN UNA SOLA LÍNEA: el OCR crudo no trae saltos, así que el
+                # «contenido del cliente» es un término gigante («IBECAR 150MG IRBESARTAN
+                # 150MG GLUTAPTIN MET 50 500MG ROZETIM 20 10 MG») que no existe en el
+                # catálogo. Se reemplaza por los medicamentos ya separados (nombre + dosis).
+                if re.search(r'OCR de la imagen', user_text or "", re.IGNORECASE):
+                    _por_ocr = _extraer_terminos_ocr(user_text)
+                    if len(_por_ocr) >= 2:
+                        contenido_cliente = "\n".join(_por_ocr)
+                        logger.info(
+                            "receta OCR en una línea: %d medicamento(s) — %s",
+                            len(_por_ocr), _por_ocr[:4],
+                        )
                 # AUDIO: una nota de voz es HABLA CONVERSACIONAL, no una receta. Si el
                 # mensaje es una transcripción, el troceo por comas produce piezas que no
                 # son medicamentos y hay que validarlas una por una.
