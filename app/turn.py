@@ -7279,6 +7279,18 @@ def _un_solo_aviso_de_falta(texto: str) -> str:
     _avisos_linea = [t for t in _trozos if _RE_AVISO_FALTA.match(t.strip())]
     if len(_avisos_linea) >= 2:
         elegido = max((t.strip() for t in _avisos_linea), key=len)
+        # El «Lo tengo en: …» de un aviso descartado no se pierde.
+        _detalle = ""
+        for a in _avisos_linea:
+            m = re.search(r"Lo tengo en:[^.]*\.", a)
+            if m and m.group(0) not in elegido:
+                _detalle = m.group(0).strip()
+                break
+        if _detalle and _detalle not in elegido:
+            elegido = (
+                f"{elegido} {_detalle}" if elegido.rstrip().endswith(":")
+                else f"{elegido.rstrip('.')}. {_detalle}"
+            )
         resto = [t for t in _trozos if t.strip() and t not in _avisos_linea]
         logger.info(
             "respuesta: %d avisos de «no tengo» en la misma línea se reducen a uno",
@@ -7896,7 +7908,7 @@ def _carrito_sin_limitaciones_inventadas(texto: str, runtime: Any) -> str:
     # opción»: no hay números que mirar.
     aviso = _AVISO_CARRITO_HONESTO + (
         " ¿Me confirmas la opción? (responde el número de la lista)"
-        if tiene_opciones and "💊" in cuerpo
+        if tiene_opciones
         else " ¿Me confirmas cuál es el producto?"
     )
     return f"{cuerpo}\n\n{aviso}".strip() if cuerpo else aviso
