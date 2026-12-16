@@ -10218,6 +10218,35 @@ async def _medicamentos_de_ocr(
     return meds, "receta (varios medicamentos independientes)"
 
 
+_RE_OCR_MEDICAMENTO = re.compile(
+    r"([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9 ./%+-]{2,}?)\s+"
+    r"(\d+(?:[.,]\d+)?(?:\s*/\s*\d+(?:[.,]\d+)?)?\s*(?:MG|MCG|GR|G|ML|UI|%))",
+)
+
+
+def _partir_ocr_en_medicamentos(texto: str) -> list[str]:
+    """Parte una receta OCR que viene en UNA sola línea en sus medicamentos.
+
+    El OCR crudo a veces entrega la receta sin saltos de línea:
+    `IBECAR 150MG ( IRBESARTAN 150MG ) GLUTAPTIN MET 50/500MG ROZETIM 20/10 MG`
+    y el agente la buscaba como UN término gigante —que no existe— y el encabezado acababa
+    mostrando cualquier cosa (VITALIT NATAL D CALCIO bajo «IBECAR GLUTAPTIN ROZETIM»).
+
+    Cada medicamento es «NOMBRE + dosis». Lo que va entre paréntesis es el genérico del mismo
+    fármaco, así que se descarta para no duplicar la búsqueda.
+    """
+    if not texto:
+        return []
+    limpio = re.sub(r"\([^)]*\)", " ", texto)
+    hallados = _RE_OCR_MEDICAMENTO.findall(limpio)
+    terminos: list[str] = []
+    for nombre, dosis in hallados:
+        termino = _extraer_termino_medicamento(f"{nombre.strip()} {dosis.strip()}")
+        if termino and termino not in terminos:
+            terminos.append(termino)
+    return terminos
+
+
 def _extraer_terminos_ocr(user_text: str) -> list[str]:
     """Todos los términos OCR del mensaje, en orden y sin repetir.
 
@@ -10228,7 +10257,15 @@ def _extraer_terminos_ocr(user_text: str) -> list[str]:
     """
     terminos: list[str] = []
     for m in re.finditer(r'OCR de la imagen:\s*"([^"]+)"', user_text or "", re.IGNORECASE):
-        termino = _extraer_termino_medicamento(_limpiar_etiquetas_ocr(m.group(1)))
+        crudo = _limpiar_etiquetas_ocr(m.group(1))
+        # Una receta en UNA línea se parte en sus medicamentos (nombre + dosis).
+        varios = _partir_ocr_en_medicamentos(crudo)
+        if len(varios) >= 2:
+            for termino in varios:
+                if termino not in terminos:
+                    terminos.append(termino)
+            continue
+        termino = _extraer_termino_medicamento(crudo)
         if termino and termino not in terminos:
             terminos.append(termino)
     return terminos

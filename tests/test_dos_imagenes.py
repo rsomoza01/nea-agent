@@ -21,9 +21,11 @@ DOS_IMAGENES = (
 
 
 def test_lee_las_dos_imagenes():
+    """La receta viene en UNA línea (se parte en sus fármacos) y la foto es otra imagen."""
     terminos = _extraer_terminos_ocr(DOS_IMAGENES)
-    assert len(terminos) == 2, terminos
-    assert "irbesartan" in terminos[1], terminos
+    assert "ibecar 150mg" in terminos, terminos
+    assert any("glutaptin" in t for t in terminos), terminos
+    assert any("irbesartan 150 mg 30 tabletas spefar" == t for t in terminos), terminos
 
 
 def test_una_sola_imagen_sigue_igual():

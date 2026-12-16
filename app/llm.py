@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -48,6 +49,15 @@ class Llm(Protocol):
     ) -> str: ...
 
     async def ocr_image(self, data: bytes, mime: str = "image/jpeg") -> str: ...
+
+
+def _max_tokens_salida() -> int:
+    """Tope de tokens de la respuesta (una lista de 8 productos ronda los 700)."""
+    try:
+        n = int(os.environ.get("NEA_MAX_TOKENS", "1400"))
+    except ValueError:
+        n = 1400
+    return n if n >= 256 else 1400
 
 
 class OpenAiLlm:
@@ -409,7 +419,14 @@ class OpenAiLlm:
                 if extra:
                     kwargs["extra_body"] = extra
                 resp = await self._client.chat.completions.create(
-                    model=self._model, messages=messages, **kwargs
+                    model=self._model,
+                    messages=messages,
+                    # SIN ESTO LA LISTA SE CORTA A MEDIA LÍNEA DE PRECIO. El default del
+                    # proveedor (~512 tokens) se agota justo cuando la respuesta lleva ocho
+                    # productos: el cliente recibía «💊 7. CEFADROXILO 500MG X10TAB … $4,7» y
+                    # ahí se acababa (provider 36, 2026-12-16 16:46).
+                    max_tokens=_max_tokens_salida(),
+                    **kwargs
                 )
                 u = getattr(resp, "usage", None)
                 if u is not None:

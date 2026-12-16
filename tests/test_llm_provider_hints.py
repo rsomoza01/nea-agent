@@ -77,7 +77,9 @@ async def test_hints_se_envian_solo_si_se_configuran():
         "reasoning": {"effort": "minimal"},
         "provider": {"sort": "throughput"},
     }
-    assert "max_tokens" not in calls.calls[0]
+    # `max_tokens` SÍ va siempre: sin tope explícito el default del proveedor cortaba la
+    # respuesta a media lista de precios. Lo que esta prueba vigila son los HINTS.
+    assert calls.calls[0]["max_tokens"] == 1400
 
 
 @pytest.mark.anyio
