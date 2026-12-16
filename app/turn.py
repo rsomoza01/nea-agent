@@ -4783,14 +4783,25 @@ def _extraer_eleccion_por_nombre(
         logger.info("selección por referencia: «%s» → las %d opciones", m.group(0) if m else t[:20], n)
         return [(1, i + 1) for i in range(n)]
 
+    # HACE FALTA UNA SEÑAL DE COMPRA. «¿tienen levotiroxina?» repetía la molécula de los tres
+    # productos y el guard los metía al carrito sin que nadie los pidiera.
+    if not re.search(
+        r"\b(?:quiero|queria|quería|necesito|necesitamos|me\s+llevo|llevo|dame|deme|"
+        r"agrega|agregame|agrégame|agregue|ponme|sirveme|sírveme|esas|esos|ambas|ambos)\b",
+        t,
+    ):
+        return None
     elegidas: list[tuple[int, int]] = []
+    claves: set[str] = set()
     for i, p in enumerate(opciones):
         if not isinstance(p, dict):
             continue
         clave = _clave_de_opcion(p)
         if clave and re.search(rf"(?<![a-z0-9]){re.escape(clave)}(?![a-z0-9])", t):
             elegidas.append((1, i + 1))
-    if len(elegidas) >= 2:
+            claves.add(clave)
+    # …y DOS nombres distintos: la misma molécula repetida no es una elección.
+    if len(elegidas) >= 2 and len(claves) >= 2:
         logger.info(
             "selección por nombre: %s", [op for _, op in elegidas]
         )

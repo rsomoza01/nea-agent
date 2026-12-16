@@ -51,3 +51,16 @@ def test_un_solo_producto_lo_resuelve_la_busqueda_normal():
 def test_sin_lista_previa_no_hay_seleccion():
     assert _extraer_eleccion_por_nombre("esas dos", None) is None
     assert _extraer_eleccion_por_nombre("esas dos", []) is None
+
+
+def test_preguntar_por_la_molecula_no_agrega_al_carrito():
+    """«¿tienen levotiroxina?» metió los TRES productos al carrito (2026-12-16)."""
+    levo = [
+        {"producto": "LEVOTIROXINA AITIREX 50MCG X50TAB VO DROTACA"},
+        {"producto": "LEVOTIROXINA EUTIROX 100MCG X50TAB VO MERCK"},
+        {"producto": "LEVOTIROXINA EUTIROX 125MCG X50TAB VO MERCK"},
+    ]
+    assert _extraer_eleccion_por_nombre("tienen levotiroxina?", levo) is None
+    assert _extraer_eleccion_por_nombre("necesito levotiroxina", levo) is None
+    # «esas dos» con tres opciones tampoco: no cuadra el número.
+    assert _extraer_eleccion_por_nombre("esas dos", levo) is None

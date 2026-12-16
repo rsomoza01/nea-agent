@@ -582,6 +582,10 @@ _MULETILLAS_CONVERSACION = {
     "doctor", "doctora", "doctores", "licenciada", "licenciado", "hermano", "hermana",
     "familia", "mis", "muchas", "mucho", "gusto", "saludos", "saludo", "buenas", "buenos",
     "tardes", "noches", "estimada", "estimado", "apreciada", "apreciado", "cordial",
+    # «¿TIENEN Tiroxin 100?»: el verbo de la consulta no puede contar como parte del nombre,
+    # o el agente contesta «No tengo TIROXIN» teniéndolo (provider 36, 2026-12-16 09:16).
+    "tienen", "tiene", "tenemos", "tendran", "tendrán", "manejan", "venden", "vende",
+    "consigo", "consiguen", "encuentro", "encuentran", "habra", "habrá", "sera", "será",
     "pregunte", "preguntaba", "consulta", "consultita", "duda", "dime",
     # unidades de empaque (una cantidad no es un producto)
     "caja", "cajas", "unidad", "unidades", "blister", "blisters", "blíster", "blísters",
