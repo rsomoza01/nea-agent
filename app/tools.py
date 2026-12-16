@@ -11,6 +11,7 @@ import asyncio
 import difflib
 import unicodedata
 import logging
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -2942,6 +2943,11 @@ class ToolRuntime:
         self.medicamentos_del_turno = 0
         # Reloj por medicamento: pasado este instante no se gastan rescates caros (LLM).
         self.deadline_medicamento: float | None = None
+        # Tiempo gastado en rescates de catálogo en TODO el turno (ver
+        # `_presupuesto_rescates_agotado`).
+        self.tiempo_rescates: float = 0.0
+        # Tiempo total dentro de herramientas (lo llena `execute`).
+        self.tiempo_herramientas: float = 0.0
         # Alias de escritura aplicado en la búsqueda: (lo que pidió, lo que se buscó).
         self.alias_usado: tuple[str, str] | None = None
         # Lo que el cliente pidió no existe como nombre (aceite de romero): no se listan
@@ -3236,6 +3242,31 @@ class ToolRuntime:
         self.delivery_pendiente = ""
 
     async def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        # RELOJ POR HERRAMIENTA. Sin esto no se sabe si el turno se va en el modelo o en los
+        # rescates de catálogo, y se optimiza a ciegas. Se acumula por turno y se registra lo
+        # que pasa de `NEA_LOG_TOOL_LENTO_S` (2 s por defecto).
+        _t0 = time.monotonic()
+        resultado: dict[str, Any] | None = None
+        try:
+            resultado = await self._ejecutar_herramienta(name, args)
+            return resultado
+        finally:
+            _dt = time.monotonic() - _t0
+            self.tiempo_herramientas += _dt
+            # Una búsqueda que NO encuentra nada es, en la práctica, todo rescate: la cascada
+            # de tokens del catálogo, el cruce por principio activo y las variantes de typo.
+            # Se cuenta así para acotar el turno sin instrumentar cada rama.
+            if name == "buscar_medicamento" and not (
+                (resultado or {}).get("products") or (resultado or {}).get("productos")
+            ):
+                self.tiempo_rescates += _dt
+            if _dt >= float(os.environ.get("NEA_LOG_TOOL_LENTO_S", "2")):
+                logger.info(
+                    "t=%.1fs herramienta lenta: %s %r (rescates acumulados %.1fs)",
+                    _dt, name, str(args)[:60], self.tiempo_rescates,
+                )
+
+    async def _ejecutar_herramienta(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         try:
             if name == "update_ficha":
                 return await self._update_ficha(args)
@@ -3795,6 +3826,20 @@ class ToolRuntime:
             return None  # el crudo traía dosis y el inferido la perdería
         return inferido
 
+    def _presupuesto_rescates_agotado(self) -> bool:
+        """¿Ya se gastó el tiempo de rescates del turno?
+
+        Cada rescate (barrido de tokens del catálogo, cruce por principio activo, variantes
+        de typo) son llamadas al CRM de 1-11 s. Con cuatro medicamentos que no están, el turno
+        se iba a más de un minuto haciendo arqueología en vez de contestar. Se acota el TOTAL
+        del turno, no solo el de cada medicamento.
+        """
+        try:
+            limite = float(os.environ.get("NEA_PRESUPUESTO_RESCATES_S", "12"))
+        except ValueError:
+            limite = 12.0
+        return getattr(self, "tiempo_rescates", 0.0) >= limite
+
     def _rescates_caros_permitidos(self) -> bool:
         """¿Se pueden gastar los rescates caros (LLM / variantes) en este medicamento?
 
@@ -3804,6 +3849,8 @@ class ToolRuntime:
         lo que dé la búsqueda directa.
         """
         if int(getattr(self, "medicamentos_del_turno", 0) or 0) >= 4:
+            return False
+        if self._presupuesto_rescates_agotado():
             return False
         limite = getattr(self, "deadline_medicamento", None)
         if limite is not None and time.monotonic() > limite:
