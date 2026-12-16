@@ -2792,6 +2792,22 @@ def _termino_es_de_la_receta(runtime: Any, nombre: str) -> bool:
     return False
 
 
+def _sin_muletillas_iniciales(nombre: str) -> str:
+    """Quita las palabras de RELLENO del principio del término.
+
+    El modelo cuelga muletillas: «nececito clorotrimazol 1 crema» se buscó tres veces en el
+    mismo turno (3.5 s cada una) porque cada variante era una clave de cache distinta.
+    Solo se tocan las palabras INICIALES: «gotas del carmen» no se rompe.
+    """
+    for _ in range(4):
+        partes = nombre.split()
+        if len(partes) > 1 and _clave_busqueda(partes[0]) in _MULETILLAS_CONVERSACION:
+            nombre = " ".join(partes[1:]).strip()
+            continue
+        break
+    return nombre
+
+
 def _es_subtermino_de_ausente(clave: str, ausentes: set[str]) -> bool:
     """¿Este término es un pedazo de uno que ya se marcó como ausente?
 
@@ -3007,6 +3023,8 @@ class ToolRuntime:
         # provider 05, 2026-11-07: dos mensajes a las 22:36:42 y 22:36:44, una sola
         # respuesta, y el turno en vuelo más de 3 minutos).
         self.busquedas_previas: dict[str, Any] = {}
+        # Resultado COMPLETO por término (para no repetir la misma búsqueda en el turno).
+        self.resultados_previos: dict[str, dict[str, Any]] = {}
         # Líneas del mensaje del cliente ya usadas para resolver una FORMA. Una línea
         # contesta por un solo medicamento (ver `_forma_del_pedido`).
         self.lineas_forma_usadas: set[str] = set()
@@ -3247,6 +3265,21 @@ class ToolRuntime:
         # que pasa de `NEA_LOG_TOOL_LENTO_S` (2 s por defecto).
         _t0 = time.monotonic()
         resultado: dict[str, Any] | None = None
+        # CACHE DEL TURNO A NIVEL DE HERRAMIENTA: el modelo repite la MISMA búsqueda
+        # («valeriana» y «valeriana gotas» y «nececito clorotrimazol 1 crema» tres veces) y
+        # cada repetición son 2-5 s contra el CRM. Si el término ya se buscó en este turno, se
+        # devuelve el mismo resultado.
+        _clave_prev = ""
+        if name == "buscar_medicamento":
+            _clave_prev = _clave_busqueda(
+                _sin_muletillas_iniciales(str(args.get("nombre") or ""))
+            )
+            if _clave_prev and _clave_prev in self.resultados_previos:
+                logger.info(
+                    "buscar_medicamento: '%s' ya se buscó en este turno — sin ir al CRM",
+                    _clave_prev,
+                )
+                return self.resultados_previos[_clave_prev]
         try:
             resultado = await self._ejecutar_herramienta(name, args)
             return resultado
@@ -3256,6 +3289,8 @@ class ToolRuntime:
             # Una búsqueda que NO encuentra nada es, en la práctica, todo rescate: la cascada
             # de tokens del catálogo, el cruce por principio activo y las variantes de typo.
             # Se cuenta así para acotar el turno sin instrumentar cada rama.
+            if name == "buscar_medicamento" and _clave_prev and resultado:
+                self.resultados_previos[_clave_prev] = resultado
             if name == "buscar_medicamento" and not (
                 (resultado or {}).get("products") or (resultado or {}).get("productos")
             ):
@@ -4071,6 +4106,11 @@ class ToolRuntime:
 
     async def _buscar_medicamento(self, args: dict[str, Any]) -> dict[str, Any]:
         nombre = str(args.get("nombre") or "").strip()
+        # EL MODELO CUELGA MULETILLAS EN EL TÉRMINO: «nececito clorotrimazol 1 crema» se buscó
+        # tal cual tres veces en el mismo turno, 3.5 s cada una, y cada variante era un cache
+        # miss. Se quitan las palabras de relleno del PRINCIPIO (solo del principio: «gotas
+        # del carmen» no se toca).
+        nombre = _sin_muletillas_iniciales(nombre)
         # El término TAL COMO LO PIDIERON. Más abajo `nombre` se queda con el sustantivo
         # ('buscapina grageas' → 'buscapina') y con él se pierde la forma pedida, así que
         # se guarda aparte para el cache del turno y para recuperar la forma.
