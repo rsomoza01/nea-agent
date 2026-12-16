@@ -569,6 +569,7 @@ _MULETILLAS_CONVERSACION = {
     "ser", "es", "son", "era", "sera", "seria", "necesito", "necesita", "necesitaba",
     # Grafías reales de WhatsApp: 'nececito' se buscaba como fármaco.
     "nececito", "nesesito", "nesecito", "nesecitaria", "ocupo", "requiero",
+    "busco", "busca", "buscando", "buscamos", "queria", "quería", "quisiera",
     "quiero", "quiere", "quisiera", "puede", "puedes", "podria", "podrias", "debe",
     # mira / ver
     "ver", "aver", "ve", "vea", "veamos", "mira", "mire", "fijate", "revisa", "si",
