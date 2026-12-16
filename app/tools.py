@@ -5566,6 +5566,11 @@ class ToolRuntime:
                             # 2026-12-16 16:20: negó una presentación que sí tiene).
                             and w not in _ATRIBUTOS_NO_PRODUCTO
                             and w not in _ORIGEN_NO_PRODUCTO
+                            # «Buena TARDE PRECIO de la azitromicina»: las palabras de la
+                            # consulta no son del nombre. Sin esto la búsqueda se marcaba
+                            # «falta del NOMBRE [tarde, precio]» y se descartaba el producto
+                            # que sí estaba (provider 36, 2026-12-16 21:00).
+                            and w not in _PALABRAS_DE_CONSULTA_TOOLS
                             and not re.search(
                                 rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p
                             )
