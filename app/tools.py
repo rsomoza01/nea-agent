@@ -2891,6 +2891,9 @@ class ToolRuntime:
         # Lo que el cliente pidió no existe como nombre (aceite de romero): no se listan
         # productos que solo comparten una palabra genérica.
         self.no_hay_con_ese_nombre = False
+        # …y PEGAJOSO durante el turno: una segunda búsqueda del mismo producto no puede
+        # borrar la marca y devolver la lista que se acababa de descartar.
+        self.nombres_ausentes: set[str] = set()
         # «para hacer crecer el cabello»: se quitó del término y se recuerda para contestar.
         self.proposito_pedido = ""
         # Marca que pidió el cliente («marca ci farma»), para avisar si no es la que hay.
@@ -5279,6 +5282,39 @@ class ToolRuntime:
                 # —no una variante comercial (forte, plus, b12) ni una forma ni una dosis—
                 # el medicamento NO está y no se lista nada.
                 _falta_nombre = _faltan_del_nombre(_faltan_palabras)
+                # EL MODELO PUEDE BUSCAR SIN EL CALIFICATIVO: «hierro bisglicinato 65 mg» se
+                # buscó como «hierro 65 mg» y el aviso acabó siendo «De HIERRO 65 MG hay esto:»
+                # con HIERRO SACAROSA y FERGANIC debajo — otra forma de hierro, ni el mismo
+                # producto (provider 36, 2026-12-15). Si el cliente nombró una palabra que no
+                # aparece en ningún título, el producto que pidió no está.
+                # Solo con mensajes de UN producto: en una lista, las palabras de los demás
+                # medicamentos también «faltarían» y vaciarían el grupo equivocado.
+                _texto_cli = " ".join(str(getattr(self, "texto_cliente", "") or "").split())
+                if len(_texto_cli.split()) <= 8:
+                    _faltan_cli = _faltan_del_nombre(
+                        [
+                            w
+                            for w in _normalizar_tildes(_texto_cli.lower()).split()
+                            if len(w) >= 5
+                            and not re.search(r"\d", w)
+                            and w not in _MULETILLAS_CONVERSACION
+                            and w not in _PRESENTACION
+                            and not re.search(
+                                rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p
+                            )
+                            and not any(
+                                difflib.SequenceMatcher(None, w, t).ratio() >= 0.85
+                                for t in _titulos_p.split()
+                                if len(t) >= 4
+                            )
+                        ]
+                    )
+                    if _faltan_cli:
+                        _falta_nombre = list(dict.fromkeys(_falta_nombre + _faltan_cli))
+                        logger.info(
+                            "buscar_medicamento: '%s' — el cliente pidió %s y no está en "
+                            "ningún título", nombre_pedido, _faltan_cli,
+                        )
                 # Lo único que falta es una SAL («acetato») o una variante: el fármaco es el
                 # mismo y negarlo es contradecir la lista que viene debajo.
                 if not _falta_nombre and not (_par_alias_previo := getattr(self, "alias_usado", None)):
@@ -5294,6 +5330,8 @@ class ToolRuntime:
                 elif _falta_nombre and not (_par_alias and _par_alias[1] != _par_alias[0]):
                     self.aviso_variante = f"⚠️ No tengo {_mostrado}."
                     self.no_hay_con_ese_nombre = True
+                    self.nombres_ausentes.add(_clave_busqueda(nombre_pedido))
+                    self.nombres_ausentes.add(_clave_busqueda(nombre))
                     logger.info(
                         "buscar_medicamento: '%s' — falta del NOMBRE %s; no se listan "
                         "otros productos que solo comparten '%s'",
@@ -5500,7 +5538,10 @@ class ToolRuntime:
                     "buscar_medicamento: '%s' — base genérica con propósito «%s»: no se "
                     "listan productos sin relación", nombre, self.proposito_pedido,
                 )
-        if self.no_hay_con_ese_nombre and products:
+        if (
+            self.no_hay_con_ese_nombre
+            or _clave_busqueda(nombre) in getattr(self, "nombres_ausentes", set())
+        ) and products:
             # LO QUE PIDIÓ NO EXISTE CON ESE NOMBRE: no se devuelve NINGÚN producto.
             # «Aceite de romero» listaba ACEITE DE COCO, OZONEPIU y CHICCO solo por compartir
             # «aceite»; el cliente busca romero, no un aceite cualquiera (provider 36,
