@@ -10065,6 +10065,12 @@ async def _medicamentos_de_ocr(
             productos = []
         if productos:
             if not componentes:
+                # RECETA EN UNA SOLA LÍNEA: el OCR no trae saltos, así que el «nombre» es
+                # toda la receta («IBECAR 150MG IRBESARTAN 150MG GLUTAPTIN MET 50 500MG…»).
+                # Se parte por «nombre + dosis» en vez de buscar el texto entero.
+                _partes = _partir_ocr_en_medicamentos(ocr)
+                if len(_partes) >= 2:
+                    return _partes, f"receta en una línea ({len(_partes)} fármacos)"
                 return [term], "caja (el OCR solo trae el nombre)"
 
             # ¿algún producto del catálogo cubre TAMBIÉN los otros componentes?

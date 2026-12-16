@@ -588,6 +588,8 @@ _MULETILLAS_CONVERSACION = {
     "consigo", "consiguen", "encuentro", "encuentran", "habra", "habrá", "sera", "será",
     # «ME PUEDEN DECIR precio» → el agente anunciaba «⚠️ No disponibles: PUEDEN DECIR»
     # (provider 36, 2026-12-16 16:45).
+    # «OCR de la imagen: …» se colaba como parte del término («ocr ibecar 150mg»).
+    "ocr", "imagen", "foto", "captura", "adjunto",
     "pueden", "puede", "podrian", "podrían", "podemos", "pudieran", "sabran", "sabrán",
     "informan", "informarme", "indicar", "indicarme", "facilitan", "facilitarme",
     "colaboran", "colaborarme", "ayudan", "ayudarme",
