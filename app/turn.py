@@ -7273,6 +7273,18 @@ def _un_solo_aviso_de_falta(texto: str) -> str:
     """
     if not texto:
         return texto
+    # Varios avisos pueden venir en la MISMA línea («⚠️ No tengo de 65 mg. ⚠️ No tengo
+    # HIERRO BISGLICINATO 65 MG.»): se reducen también.
+    _trozos = re.split(r"\s*(?=⚠️|⚠)", texto)
+    _avisos_linea = [t for t in _trozos if _RE_AVISO_FALTA.match(t.strip())]
+    if len(_avisos_linea) >= 2:
+        elegido = max((t.strip() for t in _avisos_linea), key=len)
+        resto = [t for t in _trozos if t.strip() and t not in _avisos_linea]
+        logger.info(
+            "respuesta: %d avisos de «no tengo» en la misma línea se reducen a uno",
+            len(_avisos_linea),
+        )
+        texto = "\n\n".join([elegido] + [r.strip() for r in resto])
     lineas = texto.splitlines()
     idx = [i for i, ln in enumerate(lineas) if _RE_AVISO_FALTA.match(ln.strip())]
     if len(idx) < 2:
@@ -7863,6 +7875,12 @@ def _carrito_sin_limitaciones_inventadas(texto: str, runtime: Any) -> str:
     coincidencia = _RE_LIMITACION_INVENTADA.search(texto)
     if coincidencia is None:
         return texto
+    # SOLO si el texto habla del carrito/pedido. Si la respuesta dice «no lo tengo, puedo
+    # dejar el encargo al equipo», cambiar esa frase por «no pude agregarlo al pedido» es
+    # inventar una acción que el cliente no pidió (provider 36, hierro bisglicinato,
+    # 2026-12-15).
+    if not re.search(r"\b(?:carrito|pedido|agreg\w*|sumar\w*)\b", texto, re.IGNORECASE):
+        return texto
     tiene_opciones = bool(getattr(runtime, "last_options", None))
     logger.warning(
         "carrito: el modelo inventó una limitación («%s») — se dice tal cual",
@@ -7874,9 +7892,11 @@ def _carrito_sin_limitaciones_inventadas(texto: str, runtime: Any) -> str:
     cuerpo = " ".join(
         f.strip() for f in frases if f.strip() and not _RE_LIMITACION_INVENTADA.search(f)
     ).strip()
+    # Si la respuesta final no lleva NINGUNA lista, no se puede pedir «el número de la
+    # opción»: no hay números que mirar.
     aviso = _AVISO_CARRITO_HONESTO + (
         " ¿Me confirmas la opción? (responde el número de la lista)"
-        if tiene_opciones
+        if tiene_opciones and "💊" in cuerpo
         else " ¿Me confirmas cuál es el producto?"
     )
     return f"{cuerpo}\n\n{aviso}".strip() if cuerpo else aviso
