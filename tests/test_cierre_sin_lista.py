@@ -50,3 +50,19 @@ def test_con_opciones_el_cierre_se_queda():
 def test_ppr_es_una_muletilla():
     for grafia in ("ppr", "xfa", "xfavor", "porfa"):
         assert grafia in _MULETILLAS_CONVERSACION, grafia
+
+
+def test_la_forma_pedida_no_es_palabra_del_nombre():
+    """«azitromicina jarabe» está en el catálogo como «AZITROMICINA 200MG/5ML»."""
+    from types import SimpleNamespace
+
+    from app.turn import _sin_productos_de_otro_farmaco
+
+    lista = "AZITROMICINA JARABE\n💊 1. AZITROMICINA 200MG/5ML SUSP\n   $3,50  |  Bs 3.290,00"
+    rt = SimpleNamespace(
+        texto_cliente="azitromicina jarabe por favor",
+        last_term="azitromicina jarabe",
+        last_products_term="",
+        proposito_pedido=None,
+    )
+    assert _sin_productos_de_otro_farmaco(lista, rt) == lista

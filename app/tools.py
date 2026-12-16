@@ -2821,6 +2821,22 @@ def _termino_es_de_la_receta(runtime: Any, nombre: str) -> bool:
     return False
 
 
+def _es_forma_farmaceutica(palabra: str) -> bool:
+    """¿La palabra es una FORMA farmacéutica (jarabe, tabletas, crema…)?
+
+    La forma dice CÓMO viene el producto, no cuál es. El catálogo titula
+    «AZITROMICINA 200MG/5ML» y el cliente pide «azitromicina jarabe»: tratar «jarabe» como
+    palabra del nombre hacía que el agente negaran un medicamento que sí tenía
+    (provider 36, 2026-12-16 16:13).
+    """
+    t = _normalizar_tildes((palabra or "").lower())
+    if not t:
+        return False
+    return t in _FORMAS_EVIDENCIA or t in _TOKENS_DE_DOSIS or (
+        _etiqueta_de_forma(t) is not None
+    )
+
+
 def _sin_muletillas_iniciales(nombre: str) -> str:
     """Quita las palabras de RELLENO del principio del término.
 
@@ -5496,6 +5512,9 @@ class ToolRuntime:
                             and w not in _MULETILLAS_CONVERSACION
                             and w not in _PRESENTACION
                             and w not in _ORIGEN_NO_PRODUCTO
+                            # La FORMA es cómo viene, no qué es: el catálogo escribe
+                            # «AZITROMICINA 200MG/5ML» y el cliente pide «jarabe».
+                            and not _es_forma_farmaceutica(w)
                             and not re.search(
                                 rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p
                             )

@@ -58,6 +58,7 @@ from app.tools import (
     _SALES_NO_DISTINTIVAS,
     _PRESENTACION as _PRESENTACION_T,
     _ORIGEN_NO_PRODUCTO,
+    _es_forma_farmaceutica,
     _MULETILLAS_CONVERSACION as _MULETILLAS_T,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
@@ -7887,6 +7888,8 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
             or palabra in _SALES_NO_DISTINTIVAS
             or palabra in _PALABRAS_DE_PROPOSITO
             or palabra in _ORIGEN_NO_PRODUCTO
+            # La FORMA no es el nombre: «azitromicina jarabe» = AZITROMICINA 200MG/5ML.
+            or _es_forma_farmaceutica(palabra)
             # Verbos de la CONSULTA («busco», «necesito», «quisiera»): no son el producto.
             or _es_palabra_del_motivo(palabra)
             or palabra in {"buscar", "busca", "buscando", "quiero", "queria", "quería"}
