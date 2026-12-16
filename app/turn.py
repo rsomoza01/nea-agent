@@ -1667,6 +1667,8 @@ async def run_turn(
         clean = _con_aviso_de_marca(clean, runtime)
         # Un grupo solo lista productos que nombren lo del encabezado.
         clean = _grupos_con_el_encabezado_correcto(clean)
+        # Si lo pedido coincide con UNA sola opción, las alternativas solo confunden.
+        clean = _solo_el_match_exacto(clean, runtime)
         # Si NINGUNA opción tiene la palabra que pidió el cliente, la lista se cae.
         clean = _sin_productos_de_otro_farmaco(clean, runtime)
         # Varias capas pueden negar lo mismo: al cliente se le dice UNA vez.
@@ -3714,6 +3716,7 @@ async def _tool_loop(
                         # receta de varias vitaminas se colaban tres B12 bajo TIAMINA B1
                         # (provider 36, 2026-12-16) porque este camino no pasa por run_turn.
                         receta_final = _grupos_con_el_encabezado_correcto(receta_final)
+                        receta_final = _solo_el_match_exacto(receta_final, runtime)
                         receta_final = _un_solo_aviso_de_falta(receta_final)
                         # GUARDAR LO QUE SE MOSTRÓ. La receta se envía directo y NO pasa por
                         # el final de `run_turn`, así que la lista no quedaba persistida: el
@@ -7487,6 +7490,94 @@ def _prefijo_comun(a: str, b: str) -> int:
             break
         n += 1
     return n
+
+
+_RE_NUMERO = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _tokens_del_pedido(pedido: str) -> list[str]:
+    """Tokens que identifican lo pedido: palabras con peso y números (la dosis)."""
+    t = _normalizar_tildes(pedido.lower())
+    tokens: list[str] = []
+    for w in _palabras_de(t):
+        if len(w) >= 4 and w not in _PRESENTACION_T and w not in _MULETILLAS_T:
+            tokens.append(w)
+    for n in _RE_NUMERO.findall(t):
+        tokens.append(n)
+    return list(dict.fromkeys(tokens))
+
+
+def _titulo_cumple(titulo: str, tokens: list[str]) -> bool:
+    t = _normalizar_tildes(titulo.lower())
+    palabras = set(_palabras_de(t))
+    numeros = set(_RE_NUMERO.findall(t))
+    for tok in tokens:
+        if tok in numeros:
+            continue
+        if re.fullmatch(r"\d+(?:[.,]\d+)?", tok):
+            return False
+        # La palabra tiene que estar (o compartir arranque: AITIREX/AITIREX).
+        if tok not in palabras and not any(
+            _prefijo_comun(tok, p) >= max(4, len(tok) - 2) for p in palabras
+        ):
+            return False
+    for tok in tokens:
+        if re.fullmatch(r"\d+(?:[.,]\d+)?", tok):
+            if tok not in numeros and not any(n.startswith(tok) for n in numeros):
+                return False
+    return True
+
+
+def _solo_el_match_exacto(texto: str, runtime: Any) -> str:
+    """Si UN producto es exactamente lo pedido, se muestra solo ese.
+
+    Caso real (provider 36, 2026-12-16 09:16): el cliente pidió **TIROXIN 100** —lo tenía en la
+    foto— y recibió cuatro levotiroxinas (50, 100, 125 mcg y la de marca). «Todos juntos me
+    confunde», contestó, y hubo que aclararlo a mano en el turno siguiente.
+
+    La regla no necesita saber de marcas: si el término pedido (nombre + dosis) lo cumple
+    **exactamente UN** producto de la lista, las alternativas solo estorban. Si lo cumplen dos o
+    más (varias marcas de la misma dosis) o ninguno, la lista se queda como está.
+    """
+    if not texto or texto.count("💊") < 2 or not runtime:
+        return texto
+    # Consulta de VARIOS medicamentos: recortar aquí borraría los demás (lo cazó
+    # test_tool_loop_respaldo::a4/a6).
+    if getattr(runtime, "en_receta", False):
+        return texto
+    cli = str(getattr(runtime, "texto_cliente", "") or "")
+    if re.search(r"[,\n;]", cli) or re.search(r"\s(?:y|e)\s", cli, re.IGNORECASE):
+        return texto
+    pedido = (
+        str(getattr(runtime, "last_term", "") or "").strip()
+        or cli.strip()
+    )
+    tokens = _tokens_del_pedido(pedido)
+    # Sin nombre + dosis no hay «match exacto» que valga: «levotiroxina» a secas es una familia.
+    if len(tokens) < 2 or not any(re.fullmatch(r"\d+(?:[.,]\d+)?", t) for t in tokens):
+        return texto
+    lineas = texto.splitlines()
+    idx = [i for i, ln in enumerate(lineas) if re.match(r"^\s*💊\s*\d+\.", ln)]
+    cumplen = [
+        i for i in idx if _titulo_cumple(re.sub(r"^\s*💊\s*\d+\.\s*", "", lineas[i]), tokens)
+    ]
+    if len(cumplen) != 1:
+        return texto
+    exacto = cumplen[0]
+    fuera = {i for i in idx if i != exacto}
+    for i in sorted(fuera):
+        if i + 1 < len(lineas) and re.match(r"^\s*\$", lineas[i + 1]):
+            fuera.add(i + 1)
+    quedan = [ln for i, ln in enumerate(lineas) if i not in fuera]
+    # Renumerar: queda una sola opción.
+    for j, ln in enumerate(quedan):
+        if re.match(r"^\s*💊\s*\d+\.", ln):
+            quedan[j] = re.sub(r"💊\s*\d+\.", "💊 1.", ln, count=1)
+    logger.info(
+        "respuesta: '%s' coincide con UNA sola opción — se quitan %d alternativa(s)",
+        pedido[:40], len(fuera),
+    )
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
 
 
 def _grupos_con_el_encabezado_correcto(texto: str) -> str:
