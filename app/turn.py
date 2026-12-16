@@ -7157,8 +7157,8 @@ _RE_NEGATIVA = re.compile(
     r"se\s+encuentra|manejo|manejamos|hay)\b",
 )
 _RE_NO_APARECE = re.compile(
-    r"(?:no\s+(?:la|lo|las|los)\s+)?no\s+(?:tengo|tenemos|aparece|est[áa]|se\s+encuentra|"
-    r"manejo|manejamos|hay)\b",
+    r"\bno\s+(?:(?:la|lo|las|los)\s+)?"
+    r"(?:tengo|tenemos|aparece|aparecen|est[áa]n?|se\s+encuentra|manejo|manejamos|hay)\b",
     re.IGNORECASE,
 )
 
