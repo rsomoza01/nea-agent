@@ -1676,6 +1676,8 @@ async def run_turn(
         clean = _grupos_con_el_encabezado_correcto(clean)
         # Si lo pedido coincide con UNA sola opción, las alternativas solo confunden.
         clean = _solo_el_match_exacto(clean, runtime)
+        # «Pediátrica» = suspensión/jarabe/gotas, no tabletas de 500 mg.
+        clean = _solo_del_segmento_pedido(clean, runtime)
         # Si NINGUNA opción tiene la palabra que pidió el cliente, la lista se cae.
         clean = _sin_productos_de_otro_farmaco(clean, runtime)
         # Varias capas pueden negar lo mismo: al cliente se le dice UNA vez.
@@ -7741,6 +7743,58 @@ def _sin_encabezado_huerfano(texto: str) -> str:
         return texto
     logger.info("respuesta: %d encabezado(s) sin opciones — se quitan", len(fuera))
     quedan = [ln for i, ln in enumerate(lineas) if i not in fuera]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
+
+
+_RE_SEGMENTO_PEDIATRICO = re.compile(
+    r"\b(?:pediatric\w*|pedi[aá]tric\w*|infantil\w*|bebe|beb[eé]|nino|niño|niña)\b"
+)
+_RE_PRESENTACION_LIQUIDA = re.compile(
+    r"/\s*\d*\s*ml|\bsusp|\bjbe\b|jarabe|gotas|pediatric|pedi[aá]tric"
+)
+
+
+def _solo_del_segmento_pedido(texto: str, runtime: Any) -> str:
+    """Si el cliente pide «pediátrica», no se le ofrecen tabletas de 500 mg.
+
+    Caso real (provider 36, 2026-12-16): «precio de la Azitromicina pediátrica» devolvía tres
+    opciones —dos cajas de tabletas de 500 mg y la suspensión— cuando lo pedido es la
+    suspensión. La lista no estaba mal, estaba de más.
+
+    Pediátrico = presentación líquida (suspensión, jarabe, gotas) o título que lo diga. Si
+    ninguno de los productos la tiene, la lista se queda como está: mejor mostrar tabletas
+    diciendo que es lo único que hay, que negar todo.
+    """
+    if not texto or texto.count("💊") < 2 or not runtime:
+        return texto
+    cliente = _normalizar_tildes(
+        str(getattr(runtime, "texto_cliente", "") or "").lower()
+    )
+    if not _RE_SEGMENTO_PEDIATRICO.search(cliente):
+        return texto
+    lineas = texto.splitlines()
+    idx = [i for i, ln in enumerate(lineas) if re.match(r"^\s*💊\s*\d+\.", ln)]
+    if len(idx) < 2:
+        return texto
+    ped = [
+        i for i in idx if _RE_PRESENTACION_LIQUIDA.search(_normalizar_tildes(lineas[i].lower()))
+    ]
+    if not ped or len(ped) == len(idx):
+        return texto
+    fuera = {i for i in idx if i not in ped}
+    for i in sorted(fuera):
+        if i + 1 < len(lineas) and re.match(r"^\s*\$", lineas[i + 1]):
+            fuera.add(i + 1)
+    quedan = [ln for i, ln in enumerate(lineas) if i not in fuera]
+    n = 0
+    for j, ln in enumerate(quedan):
+        if re.match(r"^\s*💊\s*\d+\.", ln):
+            n += 1
+            quedan[j] = re.sub(r"💊\s*\d+\.", f"💊 {n}.", ln, count=1)
+    logger.info(
+        "respuesta: pidió presentación pediátrica — se quitan %d opción(es) que no lo son",
+        len(fuera) - len([i for i in fuera if i not in idx]),
+    )
     return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
 
 
