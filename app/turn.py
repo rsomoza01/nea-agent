@@ -1662,6 +1662,8 @@ async def run_turn(
         clean = _sin_lista_repetida(clean, runtime)
         # Si pidió una MARCA y la que hay es de otro laboratorio, se dice.
         clean = _con_aviso_de_marca(clean, runtime)
+        # Un grupo solo lista productos que nombren lo del encabezado.
+        clean = _grupos_con_el_encabezado_correcto(clean)
         # Si NINGUNA opción tiene la palabra que pidió el cliente, la lista se cae.
         clean = _sin_productos_de_otro_farmaco(clean, runtime)
         # Varias capas pueden negar lo mismo: al cliente se le dice UNA vez.
@@ -7260,6 +7262,123 @@ def _con_aviso_de_marca(texto: str, runtime: Any) -> str:
 _RE_AVISO_FALTA = re.compile(r"^\s*[⚠️\u26a0\ufe0f]*\s*No tengo\b", re.IGNORECASE)
 
 
+_RE_LINEA_PRODUCTO = re.compile(r"^\s*💊\s*\d+\.")
+
+
+def _prefijo_comun(a: str, b: str) -> int:
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def _grupos_con_el_encabezado_correcto(texto: str) -> str:
+    """Cada grupo solo puede listar productos que nombren lo del ENCABEZADO.
+
+    Caso real (provider 36, 2026-12-16 07:18): la clienta pidió «Tiamina (V- B1)» y el grupo
+    TIAMINA B1 salió con tres VITAMINA B12 — «tiamina» y «vitamina» se parecen demasiado para
+    el corrector, pero son fármacos distintos.
+
+    Si los productos son de OTRO principio activo, el texto tiene que decirlo («por principio
+    activo tengo:»); si no lo dice, el grupo se cae. La comparación por PREFIJO conserva los
+    casos legítimos: «pregabalis» → PREGABALINA, «clorotrimazol» → CLOTRIMAZOL.
+    """
+    if not texto or "💊" not in texto:
+        return texto
+    avisa_principio = bool(
+        re.search(r"principio\s+activo|por\s+equivalente|equivalente", texto, re.IGNORECASE)
+    )
+    lineas = texto.splitlines()
+    salida: list[str] = []
+    encabezado = ""
+    i = 0
+    quitados = 0
+    while i < len(lineas):
+        linea = lineas[i]
+        if _RE_LINEA_PRODUCTO.match(linea):
+            # Bloque de productos consecutivos bajo el encabezado actual.
+            bloque: list[str] = []
+            while i < len(lineas) and (
+                _RE_LINEA_PRODUCTO.match(lineas[i])
+                or (lineas[i].strip().startswith("$"))
+            ):
+                bloque.append(lineas[i])
+                i += 1
+            titulos = [
+                _normalizar_tildes(b.lower())
+                for b in bloque
+                if _RE_LINEA_PRODUCTO.match(b)
+            ]
+            cabeza = ""
+            for tok in _normalizar_tildes(encabezado.lower()).split():
+                tok = tok.strip(".,;:()[]")
+                if len(tok) >= 4 and not re.search(r"\d", tok):
+                    cabeza = tok
+                    break
+            # LÍNEA POR LÍNEA: en el mismo grupo puede haber una opción buena y tres de otra
+            # molécula (TIAMINA B1 con SULBUTIAMINA correcta + tres VITAMINA B12).
+            if cabeza and not avisa_principio:
+                titulos_bloque = [(j, _normalizar_tildes(b.lower()))
+                                  for j, b in enumerate(bloque) if _RE_LINEA_PRODUCTO.match(b)]
+                casan, otros = [], []
+                for j, t in titulos_bloque:
+                    if any(
+                        cabeza in t or _prefijo_comun(cabeza, tok) >= 3
+                        for tok in t.split()
+                    ):
+                        casan.append(j)
+                    else:
+                        otros.append((j, t))
+                # Solo se recorta si los que NO casan son la MISMA otra molécula (todas sus
+                # fichas comparten una palabra). Si son fármacos distintos es el respaldo de
+                # una lista de varios medicamentos con un encabezado suelto, y ahí recortar
+                # borra medicamentos que el cliente pidió (test_tool_loop_respaldo::a4).
+                comun = None
+                if otros:
+                    conjuntos = [
+                        {w for w in t.split() if len(w) >= 4 and not re.search(r"\d", w)}
+                        for _, t in otros
+                    ]
+                    comun = set.intersection(*conjuntos) if conjuntos else set()
+                    comun = {w for w in comun if w not in _PRESENTACION}
+                # Al menos DOS de la misma otra molécula: una sola ficha distinta suele ser
+                # el respaldo mezclado, no una sustitución (test_tool_loop_respaldo::a6).
+                if len(otros) >= 2 and comun:
+                    for j, _ in otros:
+                        bloque[j] = ""
+                        quitados += 1
+                        if j + 1 < len(bloque) and bloque[j + 1].strip().startswith("$"):
+                            bloque[j + 1] = ""
+            bloque = [b for b in bloque if b != ""]
+            if bloque:
+                salida.extend(bloque)
+            else:
+                # Sin productos no hay grupo: se va también el encabezado.
+                while salida and salida[-1].strip() and not _RE_LINEA_PRODUCTO.match(salida[-1]):
+                    salida.pop()
+            continue
+        if linea.strip() and not linea.strip().startswith("$"):
+            encabezado = linea.strip()
+        salida.append(linea)
+        i += 1
+    if not quitados:
+        return texto
+    logger.info(
+        "respuesta: %d producto(s) fuera por no nombrar lo del encabezado", quitados
+    )
+    # Al quitar opciones los números quedan con huecos: se renumeran corridos, que es la
+    # numeración con la que el cliente pide («quiero 2 cajas de la opción 3»).
+    n = 0
+    for j, linea in enumerate(salida):
+        if _RE_LINEA_PRODUCTO.match(linea):
+            n += 1
+            salida[j] = re.sub(r"💊\s*\d+\.", f"💊 {n}.", linea, count=1)
+    limpio = "\n".join(salida)
+    return re.sub(r"\n{3,}", "\n\n", limpio).strip()
+
+
 def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
     """Quita la lista cuando NINGÚN producto tiene la palabra que el cliente pidió.
 
@@ -7273,8 +7392,14 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
     if not texto or "💊" not in texto or not runtime:
         return texto
     cliente = str(getattr(runtime, "texto_cliente", "") or "").strip()
-    # Solo mensajes de UN producto: en una lista, las palabras de los demás «faltarían».
+    # Solo mensajes de UN producto. En una lista, las palabras de los demás medicamentos
+    # también «faltarían» y se llevarían por delante las listas buenas: el respaldo de
+    # «busco losartan 50 mg y amoxicilina 500 mg» quedó vacío (lo cazó
+    # test_tool_loop_respaldo::a4). Se exige: pocas palabras, sin comas, sin saltos de línea
+    # y sin conjunción que una dos medicamentos.
     if not cliente or len(cliente.split()) > 8:
+        return texto
+    if re.search(r"[,\n;]", cliente) or re.search(r"\s(?:y|e|tambien|también)\s", cliente, re.I):
         return texto
     titulos = _normalizar_tildes(
         " ".join(ln for ln in texto.splitlines() if "💊" in ln).lower()
