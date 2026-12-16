@@ -1662,6 +1662,12 @@ async def run_turn(
         clean = _con_aviso_de_marca(clean, runtime)
         # Varias capas pueden negar lo mismo: al cliente se le dice UNA vez.
         clean = _un_solo_aviso_de_falta(clean)
+        # «Lo tengo en: …» sin lista que lo respalde no le sirve al cliente: si no hay
+        # ninguna opción (💊) en el mensaje, esa coletilla se cae.
+        if "💊" not in clean:
+            clean = re.sub(
+                r"\s*Lo tengo en:[^.]*\.", "", clean
+            )
         # El saludo va arriba, no en medio de los avisos.
         clean = _saludo_al_principio(clean)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
