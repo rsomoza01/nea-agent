@@ -580,6 +580,9 @@ _MULETILLAS_CONVERSACION = {
     #     ⚠️ No disponibles en el catálogo: SEÑORES, …, AGRADECIDA
     # El cliente lee que la farmacia «no tiene» un señor y una agradecida.
     "senores", "señores", "senoras", "señoras", "bendicion", "bendición", "bendiciones",
+    # Grafías de WhatsApp de «buenas»: «Hola BURNAS tardes» llegó a la respuesta como parte
+    # del nombre del medicamento (provider 36, 2026-12-16 16:13).
+    "burnas", "bunas", "buens", "bnas", "bnaas", "bueans", "dias", "días",
     "agradecida", "agradecido", "agradecidas", "agradecidos", "gracias", "dios",
     "doctor", "doctora", "doctores", "licenciada", "licenciado", "hermano", "hermana",
     "familia", "mis", "muchas", "mucho", "gusto", "saludos", "saludo", "buenas", "buenos",

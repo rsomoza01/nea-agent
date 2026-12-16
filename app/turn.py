@@ -7673,7 +7673,10 @@ def _sin_cierre_sin_lista(texto: str) -> str:
     """
     if not texto or "💊" in texto:
         return texto
-    if not any(m in texto for m in ("Para agregar al carrito", "Otro medicamento", "escribe LISTO")):
+    if not any(
+        m in texto
+        for m in ("Para agregar al carrito", "Otro medicamento", "escribe LISTO", "Ejemplo:")
+    ):
         return texto
     quedan = [
         ln
@@ -7893,11 +7896,22 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
             faltan.append(palabra)
     if not faltan:
         return texto
-    # El nombre va como lo PIDIÓ el cliente (con su calificativo): «hierro» a secas no
-    # identifica lo que buscaba, y el aviso debe hablar del producto real.
+    # El nombre va como lo PIDIÓ el cliente (con su calificativo), pero SIN el saludo ni las
+    # muletillas: «HOLA BURNAS TARDES AZITROMICINA JARABE PPR FAVOR» no es un medicamento
+    # (provider 36, 2026-12-16 16:13).
     _prop = getattr(runtime, "proposito_pedido", "") or ""
     _cli_limpio = _sin_proposito(cliente)[0] if _prop else cliente
-    termino = (_cli_limpio or getattr(runtime, "last_products_term", "") or cliente).strip().upper()
+    _palabras_validas = [
+        w
+        for w in _cli_limpio.split()
+        if _clave_busqueda(w) not in _MULETILLAS_T
+        and _clave_busqueda(w) not in _PALABRAS_DE_CONSULTA
+        and not _es_palabra_del_motivo(_clave_busqueda(w))
+    ]
+    _cli_limpio = " ".join(_palabras_validas).strip() or _cli_limpio
+    termino = (
+        _cli_limpio or getattr(runtime, "last_products_term", "") or cliente
+    ).strip().upper()
     # Fuera la lista, los precios y el bloque de cierre: se queda la prosa útil.
     quedan = [
         ln
