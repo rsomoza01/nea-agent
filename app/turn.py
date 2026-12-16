@@ -1680,6 +1680,8 @@ async def run_turn(
         clean = _un_solo_aviso_de_falta(clean)
         # Un encabezado sin opciones debajo («LOSARTAN» y nada más) no dice nada.
         clean = _sin_encabezado_huerfano(clean)
+        # Y sin ninguna opción, «escribe LISTO / quiero 2 cajas de la opción 3» sobra.
+        clean = _sin_cierre_sin_lista(clean)
         # «Lo tengo en: …» sin lista que lo respalde no le sirve al cliente: si no hay
         # ninguna opción (💊) en el mensaje, esa coletilla se cae.
         if "💊" not in clean:
@@ -7656,6 +7658,36 @@ def _solo_el_match_exacto(texto: str, runtime: Any) -> str:
         pedido[:40], len(fuera),
     )
     return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
+
+
+def _sin_cierre_sin_lista(texto: str) -> str:
+    """Quita el bloque de cierre (👉 🛒 ✅) cuando la respuesta no trae NINGUNA opción.
+
+    Visto en producción (provider 36, 2026-12-16 16:14):
+
+        ⚠️ No tengo AZITROMICINA PPR.
+
+           Ejemplo: quiero 2 cajas de la opción 3
+
+    El «ejemplo» pide elegir una opción de una lista que no existe.
+    """
+    if not texto or "💊" in texto:
+        return texto
+    if not any(m in texto for m in ("Para agregar al carrito", "Otro medicamento", "escribe LISTO")):
+        return texto
+    quedan = [
+        ln
+        for ln in texto.splitlines()
+        if "Para agregar al carrito" not in ln
+        and "Otro medicamento" not in ln
+        and "escribe LISTO" not in ln
+        and "quiero X cajas" not in ln
+        and "Ejemplo:" not in ln
+    ]
+    limpio = re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
+    if limpio != texto.strip():
+        logger.info("respuesta: bloque de cierre sin ninguna opción — se quita")
+    return limpio
 
 
 def _sin_encabezado_huerfano(texto: str) -> str:

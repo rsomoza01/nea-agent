@@ -606,6 +606,9 @@ _MULETILLAS_CONVERSACION = {
     "pago", "pagar", "pagado", "vuelto", "cambio", "pedido", "orden", "resumen",
     # preposiciones y conjunciones de una letra («a ver si», «o sea»)
     "a", "al", "y", "o", "u", "e", "por", "para", "con", "de", "del",
+    # Grafías de WhatsApp de «por (favor)»: «azitromicina jarabe PPR favor» se buscó como
+    # «AZITROMICINA PPR» y el cliente leyó «No tengo AZITROMICINA PPR» (provider 36, 2026-12-16).
+    "ppr", "xfa", "xfavor", "x", "prfavor", "porfa", "porfis", "fvr", "sí",
     # muletillas de la frase
     "bueno", "buena", "entonces",
     # OJO: NO van aquí "despues"/"antes"/"ahora": «pastillas del día después» tiene que
