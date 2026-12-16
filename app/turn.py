@@ -7291,6 +7291,9 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
             or palabra in _MULETILLAS_T
             or palabra in _SALES_NO_DISTINTIVAS
             or palabra in _PALABRAS_DE_PROPOSITO
+            # Verbos de la CONSULTA («busco», «necesito», «quisiera»): no son el producto.
+            or _es_palabra_del_motivo(palabra)
+            or palabra in {"buscar", "busca", "buscando", "quiero", "queria", "quería"}
         ):
             continue
         if palabra not in titulos:
