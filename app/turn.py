@@ -3165,6 +3165,23 @@ async def _tool_loop(
                 # separa los medicamentos.
                 if not medicamentos:
                     medicamentos = _partir_consulta_multi(contenido_cliente)
+                # SEGUNDA IMAGEN: si el mensaje trae además la foto de una caja, ese
+                # medicamento entra en la misma lista (si no está ya por nombre).
+                for _otro in _extraer_terminos_ocr(user_text):
+                    # ¿Ya está en la receta? Se compara por PALABRA: la receta dice
+                    # «IBECAR 150MG IRBESARTAN» y la caja «IRBESARTAN 150 MG SPEVAR» — misma
+                    # molécula, no hay que agregarla dos veces.
+                    _palabras_otro = {w for w in _palabras_de(_otro) if len(w) >= 5}
+                    _ya_esta = False
+                    for _m in medicamentos or []:
+                        if _palabras_otro & {w for w in _palabras_de(_m) if len(w) >= 5}:
+                            _ya_esta = True
+                            break
+                    if not _ya_esta and _extraer_terminos_ocr(user_text):
+                        medicamentos = list(medicamentos or []) + [_otro]
+                        logger.info(
+                            "receta: la segunda imagen trae '%s' — se suma a la lista", _otro
+                        )
                 if medicamentos and not runtime.receta_atendida:
                     runtime.receta_atendida = True
                     runtime.catalog_retried = True
@@ -10181,6 +10198,22 @@ async def _medicamentos_de_ocr(
     # difuso emparejó con ACHICORIA AD. MEQ 120ML.
     meds = [m for m in meds if not _es_solo_dosis_y_forma(m)]
     return meds, "receta (varios medicamentos independientes)"
+
+
+def _extraer_terminos_ocr(user_text: str) -> list[str]:
+    """Todos los términos OCR del mensaje, en orden y sin repetir.
+
+    El cliente manda DOS imágenes seguidas —una receta y la foto de una caja— y el agente
+    contestaba solo la receta: `re.search` devolvía el primer marcador y la segunda imagen se
+    quedaba sin leer (provider 36, 2026-12-16 13:27: receta de cuatro fármacos + foto de
+    IRBESARTAN 150 mg SPEVAR).
+    """
+    terminos: list[str] = []
+    for m in re.finditer(r'OCR de la imagen:\s*"([^"]+)"', user_text or "", re.IGNORECASE):
+        termino = _extraer_termino_medicamento(_limpiar_etiquetas_ocr(m.group(1)))
+        if termino and termino not in terminos:
+            terminos.append(termino)
+    return terminos
 
 
 def _extraer_termino_ocr(user_text: str) -> str | None:
