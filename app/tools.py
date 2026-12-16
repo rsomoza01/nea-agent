@@ -2754,6 +2754,25 @@ def _termino_es_de_la_receta(runtime: Any, nombre: str) -> bool:
     return False
 
 
+def _es_subtermino_de_ausente(clave: str, ausentes: set[str]) -> bool:
+    """¿Este término es un pedazo de uno que ya se marcó como ausente?
+
+    El modelo busca varias veces el mismo producto con menos palabras: el cliente pidió
+    «hierro bisglicinato 65 mg», se marcó ausente porque «bisglicinato» no está en ningún
+    título, y después el modelo buscó «hierro» —que sí devuelve HIERRO SACAROSA y FERGANIC—
+    y esa lista acabó en la respuesta (provider 36, 2026-12-15).
+    """
+    if not clave:
+        return False
+    partes = set(clave.split())
+    for ausente in ausentes or set():
+        if not ausente:
+            continue
+        if clave in ausente or partes <= set(ausente.split()):
+            return True
+    return False
+
+
 def _faltan_del_nombre(faltan: list[str]) -> list[str]:
     """Palabras que faltan y que son parte del NOMBRE (no una variante, forma ni dosis).
 
@@ -5538,9 +5557,11 @@ class ToolRuntime:
                     "buscar_medicamento: '%s' — base genérica con propósito «%s»: no se "
                     "listan productos sin relación", nombre, self.proposito_pedido,
                 )
+        _ausentes = getattr(self, "nombres_ausentes", set())
         if (
             self.no_hay_con_ese_nombre
-            or _clave_busqueda(nombre) in getattr(self, "nombres_ausentes", set())
+            or _clave_busqueda(nombre) in _ausentes
+            or _es_subtermino_de_ausente(_clave_busqueda(nombre), _ausentes)
         ) and products:
             # LO QUE PIDIÓ NO EXISTE CON ESE NOMBRE: no se devuelve NINGÚN producto.
             # «Aceite de romero» listaba ACEITE DE COCO, OZONEPIU y CHICCO solo por compartir
