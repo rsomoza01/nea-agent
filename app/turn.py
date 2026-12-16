@@ -1690,6 +1690,8 @@ async def run_turn(
         clean = _saludo_al_principio(clean)
         # Ninguna respuesta puede AFIRMAR que una marca es un principio activo adivinado.
         clean = _sin_equivalencia_inventada(clean, runtime)
+        # Ni prometer que dos marcas son "equivalentes": eso lo declara el regulador.
+        clean = _sin_prometer_equivalencia(clean)
         # AGREGADO AL CARRITO + MENÚ DE ENTREGA EN EL MISMO TURNO.
         #
         # Si el cliente acaba de elegir una opción ("quiero dos cajas de la opción 1"),
@@ -11265,6 +11267,42 @@ def _a_float(cifra: str) -> float | None:
         return float(s)
     except ValueError:
         return None
+
+
+_RE_ES_EQUIVALENTE = re.compile(
+    r"\b(?:es|son)\s+equivalentes?\s+(?:a|al|con|del?)\s+([A-Za-zÁÉÍÓÚÑ0-9][\wÁÉÍÓÚÑáéíóúñ/\- ]{1,30})",
+    re.IGNORECASE,
+)
+_RE_ES_LO_MISMO = re.compile(
+    r"\b(?:es|son)\s+lo\s+mismo\s+(?:que|al?)\s+([A-Za-zÁÉÍÓÚÑ0-9][\wÁÉÍÓÚÑáéíóúñ/\- ]{1,30})",
+    re.IGNORECASE,
+)
+
+
+def _sin_prometer_equivalencia(texto: str) -> str:
+    """«Equivalente» es una afirmación reguladora, no un sinónimo de «mismo principio activo».
+
+    Caso real (provider 36, 2026-12-16): el cliente enseñó **SEMAVIC** (semaglutida de
+    Geropharm) y preguntó si era equivalente a **OZEMPIC** (Novo Nordisk). Mismo principio
+    activo, sí; intercambiables solo si la agencia reguladora lo declara (biosimilaridad). La
+    farmacia puede decir «mismo principio activo, otra marca», no «equivalente».
+    """
+    if not texto:
+        return texto
+    bajo = texto.lower()
+    if "equivalente" not in bajo and "es lo mismo" not in bajo and "son lo mismo" not in bajo:
+        return texto
+    nuevo = _RE_ES_EQUIVALENTE.sub(
+        lambda m: f"tiene el mismo principio activo que {m.group(1).strip()}, pero es otro producto",
+        texto,
+    )
+    nuevo = _RE_ES_LO_MISMO.sub(
+        lambda m: f"tiene el mismo principio activo que {m.group(1).strip()}, pero no es el mismo producto",
+        nuevo,
+    )
+    if nuevo != texto:
+        logger.warning("respuesta: prometía una equivalencia de marca — se dice «mismo principio activo»")
+    return nuevo
 
 
 def _sin_equivalencia_inventada(texto: str, runtime: Any) -> str:

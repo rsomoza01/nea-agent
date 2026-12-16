@@ -955,6 +955,28 @@ _CATEGORIAS_TERAPEUTICAS = {
 # «Losartan de 100 no india»: el cliente ponía una CONDICIÓN («no de la India») y el guard
 # contestó «⚠️ No tengo LOSARTAN DE 100 NO INDIA… no te lo ofrezco», dejándolo sin nada. Un país
 # no es el nombre del fármaco, y el catálogo ni siquiera trae el país de origen.
+# BIOLÓGICOS Y ANÁLOGOS: cambiar de marca NO es un cambio de genérico.
+#
+# Caso real (provider 36, 2026-12-16): el cliente trae SEMAVIC (semaglutida de Geropharm) y
+# pregunta si es «equivalente a Ozempic». Mismo principio activo, sí; intercambiables, solo si
+# la agencia reguladora lo declara (biosimilaridad). El agente no puede prometerlo.
+_BIOLOGICOS_SENSIBLES = frozenset({
+    "insulina", "glargina", "detemir", "degludec", "aspart", "lispro", "glulisina",
+    "semaglutida", "liraglutida", "tirzepatida", "dulaglutida", "exenatida",
+    "heparina", "enoxaparina", "dalteparina", "fondaparinux",
+    "epoetina", "epoetin", "filgrastim", "pegfilgrastim", "somatropina",
+    "interferon", "interferón", "adalimumab", "etanercept", "infliximab",
+    "trastuzumab", "rituximab", "bevacizumab", "tocilizumab", "ustekinumab",
+    "inmunoglobulina", "vacuna", "toxoide", "alguno",
+})
+
+
+def _es_biologico_sensible(principio_activo: str) -> bool:
+    """¿Cambiar de marca aquí exige confirmación médica (biológico o análogo)?"""
+    t = _normalizar_tildes((principio_activo or "").lower())
+    return any(b in t for b in _BIOLOGICOS_SENSIBLES if len(b) >= 5)
+
+
 _ORIGEN_NO_PRODUCTO = frozenset({
     "india", "indio", "indios", "indias", "china", "chino", "chinos", "china",
     "nacional", "nacionales", "importado", "importada", "importados", "importadas",
@@ -5155,10 +5177,25 @@ class ToolRuntime:
                 # «ACIDO» (la primera palabra del producto sustituto) en vez de «ASAPROL»
                 # (provider 36, 2026-12-12 18:41).
                 if getattr(self, "principio_activo_resuelto", None):
-                    self.sustitucion_pa = (
-                        f"⚠️ No tengo {nombre.strip().upper()}. Por principio activo "
-                        f"({pa}) tengo:"
-                    )
+                    # MISMO PRINCIPIO ACTIVO NO ES «EQUIVALENTE».
+                    #
+                    # Si lo que hay es de OTRA MARCA, se dice tal cual: mismo principio
+                    # activo, otro producto. Y si es un biológico o un análogo (semaglutida,
+                    # insulina, heparina, anticuerpos), el cambio de marca lo tiene que
+                    # confirmar quien lo indicó: la intercambiabilidad la declara la agencia
+                    # reguladora, no la farmacia.
+                    if _es_biologico_sensible(pa):
+                        self.sustitucion_pa = (
+                            f"⚠️ No tengo {nombre.strip().upper()}. Tengo {pa} de otro "
+                            "laboratorio: es el MISMO principio activo, pero NO es el mismo "
+                            "producto (otra marca). El cambio de marca en este medicamento "
+                            "lo tiene que confirmar quien te lo indicó:"
+                        )
+                    else:
+                        self.sustitucion_pa = (
+                            f"⚠️ No tengo {nombre.strip().upper()}. De {pa} tengo, de otra "
+                            "marca — mismo principio activo, no es el mismo producto:"
+                        )
                 if match == "exacto":
                     instruccion = (
                         f"'{nombre}' NO está en el catálogo, pero SÍ hay {pa} con la MISMA "
@@ -5171,7 +5208,8 @@ class ToolRuntime:
                         f"'{nombre}' NO está, pero hay {pa} con la MISMA dosis en OTRA "
                         "presentación. Avísalo explícitamente ('mismo principio activo y "
                         "dosis, pero viene en <forma>') y PREGUNTA si le sirve antes de "
-                        "agregar. NUNCA lo presentes como si fuera lo que pidió."
+                        "agregar. NUNCA lo presentes como si fuera lo que pidió. PROHIBIDO "
+                        "decir 'equivalente': di 'mismo principio activo, otra marca'."
                     )
                 else:
                     instruccion = (
