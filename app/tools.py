@@ -2844,10 +2844,15 @@ def _sin_muletillas_iniciales(nombre: str) -> str:
     mismo turno (3.5 s cada una) porque cada variante era una clave de cache distinta.
     Solo se tocan las palabras INICIALES: «gotas del carmen» no se rompe.
     """
-    for _ in range(4):
+    for _ in range(6):
         partes = nombre.split()
         if len(partes) > 1 and _clave_busqueda(partes[0]) in _MULETILLAS_CONVERSACION:
             nombre = " ".join(partes[1:]).strip()
+            continue
+        # También AL FINAL: «azitromicina jarabe ppr» → «azitromicina jarabe». Sin esto el
+        # encabezado salía «AZITROMICINA JARABE PPR» con el producto ya correcto.
+        if len(partes) > 1 and _clave_busqueda(partes[-1]) in _MULETILLAS_CONVERSACION:
+            nombre = " ".join(partes[:-1]).strip()
             continue
         break
     return nombre
