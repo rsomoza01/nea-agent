@@ -586,6 +586,11 @@ _MULETILLAS_CONVERSACION = {
     # o el agente contesta «No tengo TIROXIN» teniéndolo (provider 36, 2026-12-16 09:16).
     "tienen", "tiene", "tenemos", "tendran", "tendrán", "manejan", "venden", "vende",
     "consigo", "consiguen", "encuentro", "encuentran", "habra", "habrá", "sera", "será",
+    # «ME PUEDEN DECIR precio» → el agente anunciaba «⚠️ No disponibles: PUEDEN DECIR»
+    # (provider 36, 2026-12-16 16:45).
+    "pueden", "puede", "podrian", "podrían", "podemos", "pudieran", "sabran", "sabrán",
+    "informan", "informarme", "indicar", "indicarme", "facilitan", "facilitarme",
+    "colaboran", "colaborarme", "ayudan", "ayudarme",
     "pregunte", "preguntaba", "consulta", "consultita", "duda", "dime",
     # unidades de empaque (una cantidad no es un producto)
     "caja", "cajas", "unidad", "unidades", "blister", "blisters", "blíster", "blísters",
