@@ -604,7 +604,7 @@ _MULETILLAS_CONVERSACION = {
     "monto", "total", "subtotal", "importe", "suma", "saldo", "factura", "comprobante",
     "pago", "pagar", "pagado", "vuelto", "cambio", "pedido", "orden", "resumen",
     # preposiciones y conjunciones de una letra («a ver si», «o sea»)
-    "a", "al", "y", "o", "u", "e",
+    "a", "al", "y", "o", "u", "e", "por", "para", "con", "de", "del",
     # muletillas de la frase
     "bueno", "buena", "entonces",
     # OJO: NO van aquí "despues"/"antes"/"ahora": «pastillas del día después» tiene que
