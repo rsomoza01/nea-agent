@@ -55,6 +55,8 @@ from app.tools import (
     _tiene_evidencia_de_producto,
     _es_solo_muletilla_habla,
     _sin_proposito,
+    _SALES_NO_DISTINTIVAS,
+    _MULETILLAS_CONVERSACION as _MULETILLAS_T,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
     ToolRuntime,
@@ -1660,6 +1662,8 @@ async def run_turn(
         clean = _sin_lista_repetida(clean, runtime)
         # Si pidió una MARCA y la que hay es de otro laboratorio, se dice.
         clean = _con_aviso_de_marca(clean, runtime)
+        # Si NINGUNA opción tiene la palabra que pidió el cliente, la lista se cae.
+        clean = _sin_productos_de_otro_farmaco(clean, runtime)
         # Varias capas pueden negar lo mismo: al cliente se le dice UNA vez.
         clean = _un_solo_aviso_de_falta(clean)
         # «Lo tengo en: …» sin lista que lo respalde no le sirve al cliente: si no hay
@@ -7254,6 +7258,71 @@ def _con_aviso_de_marca(texto: str, runtime: Any) -> str:
 
 
 _RE_AVISO_FALTA = re.compile(r"^\s*[⚠️\u26a0\ufe0f]*\s*No tengo\b", re.IGNORECASE)
+
+
+def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
+    """Quita la lista cuando NINGÚN producto tiene la palabra que el cliente pidió.
+
+    Caso real (provider 36, 2026-12-15): «hierro bisglicinato 65 mg por porción» respondido con
+    HIERRO SACAROSA y FERGANIC HIERRO. No es el mismo producto —el bisglicinato es un quelado
+    oral y la sacarosa es intravenosa—; el código lo detecta a veces, pero si el modelo busca
+    primero sin el calificativo («hierro 65 mg»), esa lista ya está armada y se queda.
+
+    Se comprueba sobre el TEXTO FINAL, así que el orden de las búsquedas deja de importar.
+    """
+    if not texto or "💊" not in texto or not runtime:
+        return texto
+    cliente = str(getattr(runtime, "texto_cliente", "") or "").strip()
+    # Solo mensajes de UN producto: en una lista, las palabras de los demás «faltarían».
+    if not cliente or len(cliente.split()) > 8:
+        return texto
+    titulos = _normalizar_tildes(
+        " ".join(ln for ln in texto.splitlines() if "💊" in ln).lower()
+    )
+    if not titulos.strip():
+        return texto
+    faltan: list[str] = []
+    for bruto in _normalizar_tildes(cliente.lower()).split():
+        palabra = bruto.strip(".,;:?!()[]")
+        if len(palabra) < 5 or re.search(r"\d", palabra):
+            continue
+        if (
+            palabra in _PALABRAS_DE_CONSULTA
+            or palabra in _MULETILLAS_T
+            or palabra in _SALES_NO_DISTINTIVAS
+            or palabra in _PALABRAS_DE_PROPOSITO
+        ):
+            continue
+        if palabra not in titulos:
+            faltan.append(palabra)
+    if not faltan:
+        return texto
+    termino = (
+        getattr(runtime, "last_products_term", "")
+        or getattr(runtime, "last_term", "")
+        or cliente
+    ).strip().upper()
+    # Fuera la lista, los precios y el bloque de cierre: se queda la prosa útil.
+    quedan = [
+        ln
+        for ln in texto.splitlines()
+        if "💊" not in ln
+        and not re.match(r"^\s*\$", ln)
+        and "Para agregar al carrito" not in ln
+        and "Otro medicamento" not in ln
+        and "escribe LISTO" not in ln
+        and "quiero X cajas" not in ln
+    ]
+    aviso = (
+        f"⚠️ No tengo {termino}. Lo que aparece con el mismo nombre genérico no es el "
+        "mismo producto, así que no te lo ofrezco."
+    )
+    logger.info(
+        "respuesta: ninguna opción tiene %s — se quita la lista de %s",
+        faltan, termino,
+    )
+    cuerpo = "\n".join(quedan).strip()
+    return f"{aviso}\n\n{cuerpo}".strip() if cuerpo else aviso
 
 
 def _un_solo_aviso_de_falta(texto: str) -> str:
