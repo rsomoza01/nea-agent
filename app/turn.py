@@ -2632,7 +2632,9 @@ async def _tool_loop(
     # la primera llamada al LLM, para que el modelo no sobrescriba
     # runtime.last_options con una búsqueda nueva y la opción Z quede fuera de
     # rango. (El cliente elige contra la lista que YA vio.)
-    eleccion_prev = _extraer_eleccion_multiple(user_text)
+    eleccion_prev = _extraer_eleccion_multiple(user_text) or _extraer_eleccion_por_nombre(
+        user_text, getattr(runtime, "last_options", None)
+    )
     # UN NÚMERO QUE RESPONDE A NUESTRA PREGUNTA NO ES UNA ELECCIÓN DE PRODUCTO.
     # Si el agente está esperando la respuesta del paso de ENTREGA ("1. Delivery /
     # 2. Retirar en Farmacia") o la DIRECCIÓN, un "1"/"2" contesta ESA pregunta.
@@ -2767,7 +2769,11 @@ async def _tool_loop(
                 # pregunta de ENTREGA en vuelo, un número suelto contesta ESA pregunta
                 # y no elige una opción de la lista. Este es el segundo punto donde se
                 # resolvía el "1" del menú delivery/retiro como la opción 1.
-                elecciones = _extraer_eleccion_multiple(user_text)
+                elecciones = _extraer_eleccion_multiple(
+                    user_text
+                ) or _extraer_eleccion_por_nombre(
+                    user_text, getattr(runtime, "last_options", None)
+                )
                 if elecciones and _hay_pregunta_de_entrega(runtime):
                     logger.info(
                         "backstop carrito: '%s' responde a la pregunta de ENTREGA — "
@@ -4712,6 +4718,81 @@ def _numeros_en_palabra(texto: str) -> str:
         return str(_NUMEROS_EN_PALABRA.get(m.group(1).lower(), m.group(1)))
 
     return re.sub(r"\b(" + "|".join(_NUMEROS_EN_PALABRA) + r")\b", _sub, texto, flags=re.IGNORECASE)
+
+
+_NUMEROS_EN_PALABRA = {
+    "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+}
+
+# «esas dos», «esos dos», «las dos», «los 2», «ambas», «todos»
+_RE_REFERENCIA_CONJUNTO = re.compile(
+    r"\b(?:es[oa]s?|l[oa]s)\s+(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|\d{1,2})\b"
+)
+_RE_AMBAS = re.compile(r"\bamb[oa]s\b")
+_RE_TODAS = re.compile(r"\btod[oa]s\s+(?:l[oa]s|es[oa]s)\b")
+
+
+def _clave_de_opcion(p: dict) -> str:
+    """Palabra con la que el cliente nombra un producto de la lista («berberina»)."""
+    titulo = str(p.get("producto") or p.get("nombre") or "")
+    for w in _palabras_de(titulo):
+        if len(w) >= 5 and w not in _PRESENTACION_T and w not in _MULETILLAS_T:
+            return w
+    return ""
+
+
+def _extraer_eleccion_por_nombre(
+    texto: str, opciones: list[dict] | None
+) -> list[tuple[int, int]] | None:
+    """Selección sin números: «esas dos», «ambas» o «el vitenol y la berberina».
+
+    Caso real (provider 36, 2026-12-16 08:04/08:05): el agente cotizó VITENOL y BERBERINA y el
+    cliente contestó «Sí. Necesito esas dos». El parser solo entendía números de opción, así que
+    el turno volvió a cotizar el VITENOL y la berberina desapareció: el pedido no se armó.
+
+    - Referencia al conjunto («esas dos», «ambas», «todos esos») solo si el número citado
+      CUADRA con lo que hay en la lista; si no cuadra, no se adivina.
+    - Por nombre, solo si el cliente nombra DOS o más productos: el caso de uno solo ya lo
+      resuelve la búsqueda normal.
+    """
+    if not texto or not opciones:
+        return None
+    t = _normalizar_tildes(texto.lower())
+
+    m = _RE_REFERENCIA_CONJUNTO.search(t)
+    if m or _RE_AMBAS.search(t) or _RE_TODAS.search(t):
+        if m:
+            bruto = m.group(1)
+            n: int | None = int(bruto) if bruto.isdigit() else _NUMEROS_EN_PALABRA.get(bruto)
+        elif _RE_AMBAS.search(t):
+            n = 2
+        else:
+            n = len(opciones)
+        if n is None:
+            return None
+        if n != len(opciones):
+            logger.info(
+                "selección por referencia: dijo %s y hay %d opción(es) — no se adivina",
+                n, len(opciones),
+            )
+            return None
+        logger.info("selección por referencia: «%s» → las %d opciones", m.group(0) if m else t[:20], n)
+        return [(1, i + 1) for i in range(n)]
+
+    elegidas: list[tuple[int, int]] = []
+    for i, p in enumerate(opciones):
+        if not isinstance(p, dict):
+            continue
+        clave = _clave_de_opcion(p)
+        if clave and re.search(rf"(?<![a-z0-9]){re.escape(clave)}(?![a-z0-9])", t):
+            elegidas.append((1, i + 1))
+    if len(elegidas) >= 2:
+        logger.info(
+            "selección por nombre: %s", [op for _, op in elegidas]
+        )
+        return elegidas
+    return None
 
 
 def _extraer_eleccion_multiple(texto: str) -> list[tuple[int, int]] | None:
