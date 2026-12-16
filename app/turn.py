@@ -6587,7 +6587,8 @@ def _termino_sin_envase(termino: str, env: str) -> str:
 # pre-búsqueda determinista se abstiene y el camino normal (modelo) decide.
 # Palabras de la conversación que no forman parte del nombre del medicamento.
 _PALABRAS_DE_CONSULTA = {
-    "hola", "buenas", "buenos", "buen", "tardes", "noches", "dias", "dia", "saludos",
+    "hola", "buenas", "buenos", "buen", "buena", "tardes", "tarde", "noches", "dias", "dia",
+    "mediodia", "madrugada", "saludos",
     "tienen", "tiene", "tendra", "tendran", "tendrian", "hay", "habra", "venden", "vende",
     "manejan", "maneja", "consigo", "consigue", "precio", "precios", "cuanto", "cuesta",
     "vale", "costo", "del", "de", "el", "la", "los", "las", "un", "una", "unos", "unas",
