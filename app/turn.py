@@ -7655,17 +7655,35 @@ def _sin_encabezado_huerfano(texto: str) -> str:
 
     El grupo se quedó vacío al descartar sus productos y el título sobrevivió.
     """
-    if not texto or "💊" in texto:
+    if not texto:
         return texto
     lineas = texto.splitlines()
+
+    def _es_encabezado(t: str) -> bool:
+        if not t or t.startswith(("$", "👉", "🛒", "✅", "ℹ️", "⚠️", "💊")) or "Ejemplo:" in t:
+            return False
+        palabras = [w for w in _palabras_de(t) if len(w) >= 3]
+        return (
+            t == t.upper()
+            and 1 <= len(palabras) <= 6
+            and bool(re.fullmatch(r"[A-ZÁÉÍÓÚÑ0-9 ./%+-]+", t))
+        )
+
     fuera: set[int] = set()
     for i, ln in enumerate(lineas):
-        t = ln.strip()
-        if not t or t.startswith(("$", "👉", "🛒", "✅", "ℹ️", "⚠️", "💊")) or "Ejemplo:" in t:
+        if not _es_encabezado(ln.strip()):
             continue
-        palabras = [w for w in _palabras_de(t) if len(w) >= 3]
-        # Un encabezado: todo en mayúsculas, sin signos de prosa y con 1-4 palabras.
-        if t == t.upper() and 1 <= len(palabras) <= 4 and re.fullmatch(r"[A-ZÁÉÍÓÚÑ0-9 ./%+-]+", t):
+        # ¿Hay alguna opción antes del siguiente encabezado o del final? (POR GRUPO: con
+        # varias listas en el mensaje, mirar el texto entero no sirve.)
+        tiene_opciones = False
+        for j in range(i + 1, len(lineas)):
+            s = lineas[j].strip()
+            if _es_encabezado(s):
+                break
+            if "💊" in s:
+                tiene_opciones = True
+                break
+        if not tiene_opciones:
             fuera.add(i)
     if not fuera:
         return texto

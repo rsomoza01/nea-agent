@@ -70,3 +70,19 @@ def test_con_opciones_el_encabezado_se_queda():
     texto = "LOSARTAN\n💊 1. LOSARTAN 100MG X 30 TAB CALOX\n   $3,50  |  Bs 3.290,00"
     assert _sin_encabezado_huerfano(texto) == texto
     assert _grupos_con_el_encabezado_correcto(texto) == texto
+
+
+def test_encabezado_sin_opciones_con_otras_listas_en_el_mensaje():
+    """Un grupo vacío se cae aunque el mensaje tenga opciones de otro grupo."""
+    texto = """LOSARTAN 50MG X 30 TAB
+💊 1. LOSARTAN POTASICO 50MG  X30 COMP ELTER
+   $1,70  |  Bs 1.597,58
+
+OMEPRAZOL 20 MG 14 CAPSULAS
+⚠️ No tengo envase de 14 unidades. Lo tengo en: 8 unidades, 30 unidades.
+
+👉 Para agregar al carrito: quiero X cajas de la opción Z"""
+    salida = _sin_encabezado_huerfano(texto)
+    assert "OMEPRAZOL 20 MG 14 CAPSULAS" not in salida, salida
+    assert "LOSARTAN 50MG X 30 TAB" in salida, salida
+    assert "💊 1. LOSARTAN" in salida, salida
