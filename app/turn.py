@@ -56,6 +56,7 @@ from app.tools import (
     _es_solo_muletilla_habla,
     _sin_proposito,
     _SALES_NO_DISTINTIVAS,
+    _PRESENTACION as _PRESENTACION_T,
     _MULETILLAS_CONVERSACION as _MULETILLAS_T,
     _es_letra_de_vitamina,
     _tokens_con_decimal,
@@ -7265,6 +7266,19 @@ _RE_AVISO_FALTA = re.compile(r"^\s*[⚠️\u26a0\ufe0f]*\s*No tengo\b", re.IGNOR
 _RE_LINEA_PRODUCTO = re.compile(r"^\s*💊\s*\d+\.")
 
 
+_RE_PALABRA = re.compile(r"[a-zñáéíóúü]+")
+
+
+def _palabras_de(texto: str) -> list[str]:
+    """Palabras del texto, sin viñetas ni signos pegados.
+
+    Los mensajes salen con la viñeta invisible de WhatsApp («•\u2060TIAMINA B1»), así que un
+    `split()` deja el encabezado como «•\u2060tiamina» y ninguna comparación casa: el guard de
+    los grupos no recortaba nada en producción y sí en las pruebas.
+    """
+    return _RE_PALABRA.findall(_normalizar_tildes(texto.lower()))
+
+
 def _prefijo_comun(a: str, b: str) -> int:
     n = 0
     for x, y in zip(a, b):
@@ -7312,15 +7326,14 @@ def _grupos_con_el_encabezado_correcto(texto: str) -> str:
                 if _RE_LINEA_PRODUCTO.match(b)
             ]
             cabeza = ""
-            for tok in _normalizar_tildes(encabezado.lower()).split():
-                tok = tok.strip(".,;:()[]")
-                if len(tok) >= 4 and not re.search(r"\d", tok):
+            for tok in _palabras_de(encabezado):
+                if len(tok) >= 4:
                     cabeza = tok
                     break
             # LÍNEA POR LÍNEA: en el mismo grupo puede haber una opción buena y tres de otra
             # molécula (TIAMINA B1 con SULBUTIAMINA correcta + tres VITAMINA B12).
             if cabeza and not avisa_principio:
-                titulos_bloque = [(j, _normalizar_tildes(b.lower()))
+                titulos_bloque = [(j, " ".join(_palabras_de(b)))
                                   for j, b in enumerate(bloque) if _RE_LINEA_PRODUCTO.match(b)]
                 casan, otros = [], []
                 for j, t in titulos_bloque:
@@ -7337,12 +7350,9 @@ def _grupos_con_el_encabezado_correcto(texto: str) -> str:
                 # borra medicamentos que el cliente pidió (test_tool_loop_respaldo::a4).
                 comun = None
                 if otros:
-                    conjuntos = [
-                        {w for w in t.split() if len(w) >= 4 and not re.search(r"\d", w)}
-                        for _, t in otros
-                    ]
+                    conjuntos = [{w for w in t.split() if len(w) >= 4} for _, t in otros]
                     comun = set.intersection(*conjuntos) if conjuntos else set()
-                    comun = {w for w in comun if w not in _PRESENTACION}
+                    comun = {w for w in comun if w not in _PRESENTACION_T}
                 # Al menos DOS de la misma otra molécula: una sola ficha distinta suele ser
                 # el respaldo mezclado, no una sustitución (test_tool_loop_respaldo::a6).
                 if len(otros) >= 2 and comun:
