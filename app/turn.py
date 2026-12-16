@@ -7300,11 +7300,11 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
             faltan.append(palabra)
     if not faltan:
         return texto
-    termino = (
-        getattr(runtime, "last_products_term", "")
-        or getattr(runtime, "last_term", "")
-        or cliente
-    ).strip().upper()
+    # El nombre va como lo PIDIÓ el cliente (con su calificativo): «hierro» a secas no
+    # identifica lo que buscaba, y el aviso debe hablar del producto real.
+    _prop = getattr(runtime, "proposito_pedido", "") or ""
+    _cli_limpio = _sin_proposito(cliente)[0] if _prop else cliente
+    termino = (_cli_limpio or getattr(runtime, "last_products_term", "") or cliente).strip().upper()
     # Fuera la lista, los precios y el bloque de cierre: se queda la prosa útil.
     quedan = [
         ln
