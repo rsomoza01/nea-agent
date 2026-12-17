@@ -3778,10 +3778,12 @@ async def _tool_loop(
                         receta_final = _grupos_con_el_encabezado_correcto(receta_final)
                         receta_final = _solo_el_match_exacto(receta_final, runtime)
                         receta_final = _un_solo_aviso_de_falta(receta_final)
-                        # También aquí: la receta se envía DIRECTO y sin esto ofrecía productos
-                        # que el cliente no pidió (provider 36, 2026-12-17 15:21: «la estamos
-                        # buscando urgente y no la hemos conseguido» → TOALLAS POST PARTO).
-                        receta_final = _solo_lo_del_turno(receta_final, runtime)
+                        # También aquí, pero comparando el ENCABEZADO del grupo y no el título
+                        # del producto: quien pide una marca recibe el genérico (Macrodantina →
+                        # NITROFURANTOINA) y el filtro por producto vaciaba cuatro de cinco
+                        # grupos. Lo que se corta es el grupo que nadie pidió (TOALLAS en una
+                        # consulta por una cincha pélvica).
+                        receta_final = _solo_los_grupos_pedidos(receta_final, runtime)
                         # El cierre va al final, también aquí: esta respuesta salió con el
                         # cierre en medio y «Lo tengo en: 50 mg.» pegado al ✅ (provider 36,
                         # 2026-12-17 17:44) porque la receta no pasa por `run_turn`.
@@ -7722,6 +7724,74 @@ def _sin_cierre_sin_lista(texto: str) -> str:
     if limpio != texto.strip():
         logger.info("respuesta: bloque de cierre sin ninguna opción — se quita")
     return limpio
+
+
+def _solo_los_grupos_pedidos(texto: str, runtime: Any) -> str:
+    """En una RECETA, un grupo solo vale si su ENCABEZADO es uno de los medicamentos pedidos.
+
+    `_solo_lo_del_turno` compara contra el TÍTULO DEL PRODUCTO, y en una receta eso es
+    demasiado estricto: quien pide «Macrodantina» recibe NITROFURANTOINA 100MG, y el guard
+    borraba el producto, vaciaba el grupo y se llevaba el encabezado. De cinco medicamentos
+    quedó UNO (provider 36, 2026-12-17 23:39: el log dice «1 opción(es)… se quitan» y
+    «2 encabezado(s) sin opciones»).
+
+    Lo que sí hay que cortar es el grupo que NADIE pidió: «TOALLAS SANITARIAS POST PARTO» en
+    una consulta por una cincha pélvica.
+    """
+    if not texto or "💊" not in texto or not runtime:
+        return texto
+    pedidos: set[str] = set()
+    fuentes: list[str] = [str(getattr(runtime, "texto_cliente", "") or "")]
+    for attr in ("medicamentos_receta", "terminos_receta"):
+        valor = getattr(runtime, attr, None)
+        if isinstance(valor, (list, tuple)):
+            fuentes.extend(str(v) for v in valor)
+    for fuente in fuentes:
+        pedidos |= {w for w in _palabras_de(fuente)}
+    if not pedidos:
+        return texto
+    lineas = texto.splitlines()
+    salida: list[str] = []
+    encabezado = ""
+    quitados = 0
+    i = 0
+    while i < len(lineas):
+        linea = lineas[i]
+        if _RE_LINEA_PRODUCTO.match(linea):
+            bloque = []
+            while i < len(lineas) and (
+                _RE_LINEA_PRODUCTO.match(lineas[i]) or lineas[i].strip().startswith("$")
+            ):
+                bloque.append(lineas[i])
+                i += 1
+            cabeza = next((w for w in _palabras_de(encabezado) if len(w) >= 4), "")
+            vale = not cabeza or any(
+                cabeza in pedidos
+                or _prefijo_comun(cabeza, p) >= 4
+                or difflib.SequenceMatcher(None, cabeza, p).ratio() >= 0.85
+                for p in pedidos
+                if len(p) >= 4
+            )
+            if vale:
+                salida.extend(bloque)
+            else:
+                quitados += 1
+                while salida and salida[-1].strip() and not _RE_LINEA_PRODUCTO.match(salida[-1]):
+                    salida.pop()
+            continue
+        if linea.strip() and not linea.strip().startswith("$"):
+            encabezado = linea.strip()
+        salida.append(linea)
+        i += 1
+    if not quitados:
+        return texto
+    logger.warning("respuesta: %d grupo(s) que el cliente no pidió — se quitan", quitados)
+    n = 0
+    for j, linea in enumerate(salida):
+        if _RE_LINEA_PRODUCTO.match(linea):
+            n += 1
+            salida[j] = re.sub(r"💊\s*\d+\.", f"💊 {n}.", linea, count=1)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(salida)).strip()
 
 
 def _cierre_al_final(texto: str) -> str:
