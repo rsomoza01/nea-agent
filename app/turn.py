@@ -3776,6 +3776,10 @@ async def _tool_loop(
                         receta_final = _grupos_con_el_encabezado_correcto(receta_final)
                         receta_final = _solo_el_match_exacto(receta_final, runtime)
                         receta_final = _un_solo_aviso_de_falta(receta_final)
+                        # También aquí: la receta se envía DIRECTO y sin esto ofrecía productos
+                        # que el cliente no pidió (provider 36, 2026-12-17 15:21: «la estamos
+                        # buscando urgente y no la hemos conseguido» → TOALLAS POST PARTO).
+                        receta_final = _solo_lo_del_turno(receta_final, runtime)
                         # GUARDAR LO QUE SE MOSTRÓ. La receta se envía directo y NO pasa por
                         # el final de `run_turn`, así que la lista no quedaba persistida: el
                         # turno siguiente no sabía qué se había mostrado y volvía a pegar el

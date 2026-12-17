@@ -96,3 +96,17 @@ def test_una_recomendacion_con_opciones_raras_no_se_toca():
     texto = "IBUPROFENO\n💊 1. IBUPROFENO 400MG X 10 TAB\n   $2,00"
     rt = _rt("tienen algo para el dolor?", pide_recomendacion=True)
     assert _solo_lo_del_turno(texto, rt) == texto
+
+
+def test_la_receta_no_ofrece_lo_que_el_cliente_no_pidio():
+    """«la estamos buscando urgente y no la hemos conseguido» → TOALLAS POST PARTO."""
+    from app.turn import _formatear_receta  # noqa: F401  (documenta el camino que falló)
+    texto = "TOALLAS\n💊 1. TOALLAS SANITARIAS POST PARTO CLINICAS 15UND\n   $4,29  |  Bs 4.034,12"
+    rt = _rt(
+        "La estamos buscando urgente por todas partes y no la hemos conseguido",
+        last_term="cincha pelvica",
+        last_products_term="cincha pelvica",
+    )
+    salida = _solo_lo_del_turno(texto, rt)
+    assert "TOALLAS" not in salida, salida
+    assert "No tengo CINCHA PELVICA" in salida, salida

@@ -570,6 +570,10 @@ _MULETILLAS_CONVERSACION = {
     # Grafías reales de WhatsApp: 'nececito' se buscaba como fármaco.
     "nececito", "nesesito", "nesecito", "nesecitaria", "ocupo", "requiero",
     "busco", "busca", "buscando", "buscamos", "queria", "quería", "quisiera",
+    # «no la HEMOS CONSEGUIDO»: la frase de seguimiento del cliente se cotizaba como
+    # medicamento ausente (provider 36, 2026-12-17 15:21).
+    "hemos", "conseguido", "conseguir", "conseguimos", "encontrado", "encontramos",
+    "hallado", "urgente", "urgencia", "partes", "lados", "todos", "todas",
     "quiero", "quiere", "quisiera", "puede", "puedes", "podria", "podrias", "debe",
     # mira / ver
     "ver", "aver", "ve", "vea", "veamos", "mira", "mire", "fijate", "revisa", "si",
