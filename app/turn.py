@@ -13370,15 +13370,10 @@ def _formatear_receta(
                 + " más; dime si quieres verlas)"
             )
         lineas.append("")
-    # Los nombres que resolvieron a lo ya listado. Se dice lo que pasó, sin afirmar que
-    # sean el mismo fármaco (puede ser la misma familia): lo que se repite es la lista.
-    if repetidos:
-        nombres = ", ".join(repetidos)
-        lineas.append(
-            f"ℹ️ De {nombres} los productos son los mismos que ya te mostré, "
-            "así que no te repito la lista."
-        )
-        lineas.append("")
+    # Los nombres que resolvieron a lo ya listado NO llevan nota: el cliente ve el encabezado
+    # de su medicamento y la lista de siempre. La nota «ℹ️ De X los productos son los mismos
+    # que ya te mostré…» no aportaba nada, se contradecía cuando la lista SÍ se mostraba y
+    # aparecía DOS veces en la misma respuesta (provider 36, 2026-12-17 con DEXAMETASONA).
     # Cierre con el flujo del carrito: cómo pedir cantidades, pedir otro
     # medicamento y ver el resumen.
     lineas.append("")

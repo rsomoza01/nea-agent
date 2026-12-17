@@ -101,9 +101,11 @@ def test_no_repite_los_mismos_productos_en_cada_grupo():
     # el único encabezado es el del primer grupo («PROGEST» es subcadena de
     # PROGESTERONA, así que se compara la línea, no un count)
     assert texto.split("\n")[0] == "PROGEST"
-    # y el resumen nombra lo que pidió el cliente, sin afirmar equivalencia
-    assert "De GESLUTIN, UTROGESTAN, PROGENDO" in texto
-    assert "no te repito la lista" in texto
+    # NO se añade la nota «De X los productos son los mismos que ya te mostré»: no aportaba
+    # nada, se contradecía cuando la lista SÍ se mostraba y salía dos veces (DEXAMETASONA,
+    # provider 36, 2026-12-17). El cliente ve su encabezado y la lista, y ya.
+    assert "no te repito la lista" not in texto
+    assert "los mismos que ya te mostré" not in texto
     # el cierre canónico sigue completo
     for cierre in ("👉 Para agregar al carrito", "🛒 ¿Otro medicamento?", "✅ Cuando termines"):
         assert cierre in texto
