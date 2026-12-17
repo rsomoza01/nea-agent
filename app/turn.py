@@ -7853,7 +7853,8 @@ def _solo_lo_del_turno(texto: str, runtime: Any) -> str:
         "respuesta: %d opción(es) de medicamentos que el cliente no nombró en este turno — se quitan",
         opciones_fuera,
     )
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
+    # El encabezado del grupo que se quedó sin opciones también se va («MANTECA» y nada más).
+    return _sin_encabezado_huerfano(re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip())
 
 
 def _solo_del_segmento_pedido(texto: str, runtime: Any) -> str:
