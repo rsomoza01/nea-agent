@@ -1678,6 +1678,9 @@ async def run_turn(
         clean = _solo_el_match_exacto(clean, runtime)
         # «Pediátrica» = suspensión/jarabe/gotas, no tabletas de 500 mg.
         clean = _solo_del_segmento_pedido(clean, runtime)
+        # Nada de medicamentos que el cliente no nombró en ESTE turno (el modelo arrastra
+        # frases del historial y cotiza cosas que nadie pidió).
+        clean = _solo_lo_del_turno(clean, runtime)
         # Si NINGUNA opción tiene la palabra que pidió el cliente, la lista se cae.
         clean = _sin_productos_de_otro_farmaco(clean, runtime)
         # Varias capas pueden negar lo mismo: al cliente se le dice UNA vez.
@@ -7763,6 +7766,94 @@ _RE_SEGMENTO_PEDIATRICO = re.compile(
 _RE_PRESENTACION_LIQUIDA = re.compile(
     r"/\s*\d*\s*ml|\bsusp|\bjbe\b|jarabe|gotas|pediatric|pedi[aá]tric"
 )
+
+
+def _palabras_del_turno(runtime: Any, texto_cliente: str) -> set[str]:
+    """Vocabulario de Este turno: lo que el cliente escribió, la receta, el OCR y los alias."""
+    palabras: set[str] = set()
+    fuentes: list[str] = [texto_cliente or ""]
+    for attr in ("medicamentos_receta", "terminos_receta"):
+        valor = getattr(runtime, attr, None)
+        if isinstance(valor, (list, tuple)):
+            fuentes.extend(str(v) for v in valor)
+    for attr in ("last_ocr_term", "last_products_term", "last_term"):
+        valor = getattr(runtime, attr, None)
+        if isinstance(valor, str) and valor:
+            fuentes.append(valor)
+    alias = getattr(runtime, "alias_usado", None)
+    if alias:
+        fuentes.extend(str(a) for a in alias)
+    for fuente in fuentes:
+        for w in _palabras_de(fuente):
+            if len(w) >= 4:
+                palabras.add(w)
+            else:
+                palabras.add(w)
+    return palabras
+
+
+def _solo_lo_del_turno(texto: str, runtime: Any) -> str:
+    """Ninguna opción de un medicamento que el cliente NO nombró en este turno.
+
+    Caso real (provider 36, 2026-12-17 12:38): en un hilo largo, al preguntar por «yelco número
+    24 Kx medical» el agente cotizó **MANTECA DE CACAO**, y el aviso de «no disponibles» llevaba
+    frases de mensajes anteriores («PENDIENTE LLEGAN BESATAN 300 MG…»). El modelo arrastra texto
+    del historial como si fuera de este turno.
+
+    Solo actúa cuando el cliente NOMBRÓ algo (si no, una recomendación legítima no tiene por qué
+    compartir palabras con el mensaje). Si al filtrar no queda ninguna opción, no se toca: es
+    preferible una lista imperfecta a una respuesta vacía.
+    """
+    if not texto or "💊" not in texto or not runtime:
+        return texto
+    cliente = str(getattr(runtime, "texto_cliente", "") or "")
+    permitidas = _palabras_del_turno(runtime, cliente)
+    if not permitidas:
+        return texto
+    lineas = texto.splitlines()
+    idx = [i for i, ln in enumerate(lineas) if re.match(r"^\s*💊\s*\d+\.", ln)]
+
+    def _nucleo(linea: str) -> str:
+        titulo = re.sub(r"^\s*💊\s*\d+\.\s*", "", linea)
+        for w in _palabras_de(titulo):
+            if len(w) >= 4 and not _es_forma_farmaceutica(w):
+                return w
+        return ""
+
+    # ¿El cliente nombró al menos algo que aparezca en las opciones? Si no, no se filtra.
+    nucleos = [_nucleo(lineas[i]) for i in idx]
+    if not any(n and n in permitidas for n in nucleos):
+        return texto
+    fuera: set[int] = set()
+    opciones_fuera = 0
+    for i, nucleo in zip(idx, nucleos):
+        if nucleo and nucleo in permitidas:
+            continue
+        # tolerancia a typo/alias: «jelco» vs «yelco»
+        if nucleo and any(
+            _prefijo_comun(nucleo, p) >= 4 or difflib.SequenceMatcher(None, nucleo, p).ratio() >= 0.85
+            for p in permitidas
+            if len(p) >= 4
+        ):
+            continue
+        fuera.add(i)
+        opciones_fuera += 1
+        if i + 1 < len(lineas) and re.match(r"^\s*\$", lineas[i + 1]):
+            fuera.add(i + 1)
+    # Si se caería TODA la lista, no se toca: mejor una lista imperfecta que una vacía.
+    if not fuera or opciones_fuera >= len(idx):
+        return texto
+    quedan = [ln for i, ln in enumerate(lineas) if i not in fuera]
+    n = 0
+    for j, ln in enumerate(quedan):
+        if re.match(r"^\s*💊\s*\d+\.", ln):
+            n += 1
+            quedan[j] = re.sub(r"💊\s*\d+\.", f"💊 {n}.", ln, count=1)
+    logger.warning(
+        "respuesta: %d opción(es) de medicamentos que el cliente no nombró en este turno — se quitan",
+        opciones_fuera,
+    )
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
 
 
 def _solo_del_segmento_pedido(texto: str, runtime: Any) -> str:
