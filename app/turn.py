@@ -3126,6 +3126,15 @@ async def _tool_loop(
                     # los separadores y devuelve cada medicamento por separado.
                     medicamentos = _medicamentos_enumerados(contenido_cliente)
                     if len(medicamentos) < 2:
+                        # LISTA SEPARADA POR PUNTOS: «Ampolla de A. Ampolla de B. Bureta de 50cc.»
+                        por_oraciones = _medicamentos_por_oraciones(contenido_cliente)
+                        if len(por_oraciones) >= 3:
+                            logger.info(
+                                "backstop lista (oraciones separadas por punto): %d medicamento(s) — %s",
+                                len(por_oraciones), por_oraciones[:8],
+                            )
+                            medicamentos = por_oraciones
+                    if len(medicamentos) < 2:
                         # Lista pegada con DOBLES ESPACIOS y sin comas: los
                         # separadores de `_RE_SEP_LISTA` no la ven.
                         por_espacios = _medicamentos_por_espacios(contenido_cliente)
@@ -11013,6 +11022,57 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
             if x and x not in out:
                 out.append(x)
     return out
+
+
+_INICIO_DE_ITEM = frozenset({
+    "ampolla", "ampollas", "bureta", "buretas", "jeringa", "jeringas", "jelco", "jelcos",
+    "macrogotero", "macrogoteros", "cubrebotas", "cubre", "aguja", "agujas", "guante",
+    "guantes", "gasa", "gasas", "venda", "vendas", "sonda", "cateter", "catéter", "equipo",
+    "equipos", "frasco", "sobre", "sobres", "caja", "cajas", "tubo", "fco", "bolsa", "bolsas",
+    "tirro", "tela", "algodon", "algodón", "alcohol", "solucion", "solución", "suero",
+})
+
+
+def _medicamentos_por_oraciones(texto: str) -> list[str]:
+    """Lista de medicamentos separada por PUNTOS («Ampolla de X. Ampolla de Y. Bureta de 50cc.»).
+
+    Caso real (provider 36, 2026-12-17 12:14): el cliente pidió ocho cosas así —
+
+        Ampolla d ranitidina endovenosa. Ampolla de Clorfenamina. Ampolla de Dexametasona 8mg.
+        Bureta de 50 o 100cc. Jelco 20 y 22. Jeringa 10cc. Macrogoteros. Cubrebotas
+
+    — y `_RE_SEP_LISTA` no separa por punto: la lista se partió en DOS trozos («100cc jelco 20» y
+    «jeringa»), el agente cotizó un jelco y se quedó mudo con el resto.
+
+    Solo actúa si hay 3+ oraciones y la mayoría EMPIEZA por envase o forma: una receta normal
+    («tomar 1 cada 8 horas. volver en 7 días.») no pasa el filtro.
+    """
+    t = _coma_decimal(texto or "")
+    if "\n" in t.strip():
+        return []
+    crudos = [p.strip(" .;:") for p in re.split(r"(?<=[a-z0-9])\.\s+", t, flags=re.IGNORECASE)]
+    crudos = [p for p in crudos if p]
+    if len(crudos) < 3:
+        return []
+    items: list[str] = []
+    for p in crudos:
+        # El preámbulo («Xfa precios de la siguiente lista: Ampolla d ranitidina…») se corta.
+        if ":" in p:
+            p = p.split(":")[-1].strip()
+        items.append(p)
+
+    def _parece_item(p: str) -> bool:
+        palabras = _normalizar_tildes(p.lower()).split()
+        if not palabras:
+            return False
+        if palabras[0] in _INICIO_DE_ITEM or _es_forma_farmaceutica(palabras[0]):
+            return True
+        return _tiene_evidencia_de_producto(p)
+
+    elegidos = [p for p in items if _parece_item(p)]
+    if len(elegidos) < 3:
+        return []
+    return elegidos
 
 
 def _medicamentos_enumerados(texto: str) -> list[str]:
