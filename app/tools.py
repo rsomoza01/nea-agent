@@ -2821,11 +2821,34 @@ def _termino_es_de_la_receta(runtime: Any, nombre: str) -> bool:
     return False
 
 
+# OJO: aquí SOLO envases que nunca son el producto. «jeringa», «bureta», «jelco», «ampolla»,
+# «gasa» o «guante» SON el producto cuando el cliente los pide: meterlos aquí hizo que
+# «Jeringa 10cc» se tratara como presentación y no se buscara (provider 36, 2026-12-17 12:14).
 _ENVASE_O_PRESENTACION = frozenset({
-    "caja", "cajas", "unidad", "unidades", "blister", "blisters", "frasco", "fco", "tubo",
-    "sobre", "sobres", "pote", "botella", "ampolla", "ampollas", "jeringa", "jeringas",
-    "pluma", "lata", "tarro", "vial", "viales", "sachet", "display", "estuche",
+    "caja", "cajas", "unidad", "unidades", "blister", "blisters", "pote", "botella",
+    "pluma", "lata", "tarro", "sachet", "display", "estuche", "paquete", "paquetes",
+    "docena", "par", "pares",
 })
+
+
+_RE_PLURAL = re.compile(r"^([a-zñáéíóúü]{4,})s$")
+
+
+def _singularizar_termino(termino: str) -> str:
+    """Singulariza las palabras en plural del término («Macrogoteros» → «Macrogotero»).
+
+    El catálogo titula en singular y el cliente escribe en plural: «Macrogoteros» devolvía 2
+    productos que el filtro de relevancia descartaba («solo comparten una palabra genérica») y
+    el agente contestaba que no tenía un macrogotero que SÍ está.
+    """
+    palabras = []
+    for w in (termino or "").split():
+        m = _RE_PLURAL.match(_normalizar_tildes(w.lower()))
+        if m and not _es_forma_farmaceutica(w) and w.lower() not in _MULETILLAS_CONVERSACION:
+            palabras.append(m.group(1))
+        else:
+            palabras.append(w)
+    return " ".join(palabras).strip()
 
 
 def _es_solo_presentacion(termino: str) -> bool:
@@ -4226,6 +4249,13 @@ class ToolRuntime:
         # miss. Se quitan las palabras de relleno del PRINCIPIO (solo del principio: «gotas
         # del carmen» no se toca).
         nombre = _sin_muletillas_iniciales(nombre)
+        # EL CATÁLOGO TITULA EN SINGULAR: «Macrogoteros» devolvía 2 productos que los filtros
+        # de relevancia descartaban por «solo compartir una palabra genérica» y el agente
+        # contestaba que no tenía un macrogotero que SÍ está (provider 36, 12:14).
+        _singular = _singularizar_termino(nombre)
+        if _singular and _singular != nombre:
+            logger.info("buscar_medicamento: plural → singular '%s' → '%s'", nombre, _singular)
+            nombre = _singular
         # «30 tabletas» / «caja de 30» NO es un medicamento: refina el último que se buscó.
         if nombre and _es_solo_presentacion(nombre):
             _previo = str(getattr(self, "last_term", "") or "").strip()
