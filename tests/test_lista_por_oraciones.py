@@ -55,3 +55,24 @@ def test_una_posologia_no_se_parte():
 
 def test_un_mensaje_de_una_sola_frase_no_se_parte():
     assert _medicamentos_por_oraciones("Buenas, precio de la ranitidina.") == []
+
+
+def test_la_consulta_quita_la_forma_inicial_y_la_via():
+    """«Ampolla d ranitidina endovenosa» busca «ranitidina»: el catálogo titula el fármaco."""
+    from app.tools import _normalizar_tildes, _singularizar_termino, _termino_sin_forma, _VIAS_ADMINISTRACION
+
+    def consulta(nombre: str) -> str:
+        q = _singularizar_termino(nombre)
+        sin_forma = _termino_sin_forma(q) or q
+        palabras = [
+            w for w in sin_forma.split()
+            if len(w) > 1 and _normalizar_tildes(w.lower()) not in _VIAS_ADMINISTRACION
+        ]
+        limpia = " ".join(palabras).strip()
+        return limpia if limpia and len(limpia) >= 4 and limpia != q else q
+
+    assert consulta("ampolla d ranitidina endovenosa") == "ranitidina"
+    assert consulta("Ampolla de Clorofenamina") == "Clorofenamina"
+    assert consulta("Macrogoteros") == "macrogotero"
+    # Un INSUMO no se toca: la jeringa ES el producto.
+    assert consulta("Jeringa 10cc") == "Jeringa 10cc"

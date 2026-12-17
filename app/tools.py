@@ -4696,12 +4696,20 @@ class ToolRuntime:
         # de relevancia descartaban y el agente contestaba que no tenía un macrogotero que SÍ
         # está. Se singulariza SOLO la consulta, DESPUÉS del veto de autorización (si se
         # cambiara `nombre` antes, el veredicto del backstop —que va por término— no casa).
-        _q = nombre
-        _singular = _singularizar_termino(nombre)
-        if _singular and _singular != nombre:
-            logger.info("buscar_medicamento: plural → singular en la consulta: '%s' → '%s'",
-                        nombre, _singular)
-            _q = _singular
+        _q = _singularizar_termino(nombre)
+        # TAMBIÉN FUERA LA FORMA INICIAL Y LA VÍA: «Ampolla d ranitidina endovenosa» no
+        # encuentra RANITIDINA 50MG/2ML AMP — el catálogo titula con el fármaco, no con el
+        # envase ni la vía (provider 36, 2026-12-17 12:14).
+        _sin_forma = _termino_sin_forma(_q) or _q
+        _palabras_q = [
+            w for w in _sin_forma.split()
+            if len(w) > 1 and _normalizar_tildes(w.lower()) not in _VIAS_ADMINISTRACION
+        ]
+        _limpia = " ".join(_palabras_q).strip()
+        if _limpia and len(_limpia) >= 4 and _limpia != _q:
+            _q = _limpia
+        if _q != nombre:
+            logger.info("buscar_medicamento: consulta limpia '%s' → '%s'", nombre, _q)
         data = await self._ctx.crm.get_products(self._provider_id, q=_q, limit=20)
         self.last_term = nombre
         # Formas de pago del tenant (markdown `paymenType` de providers/{id}).
