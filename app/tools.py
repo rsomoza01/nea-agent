@@ -4249,13 +4249,6 @@ class ToolRuntime:
         # miss. Se quitan las palabras de relleno del PRINCIPIO (solo del principio: «gotas
         # del carmen» no se toca).
         nombre = _sin_muletillas_iniciales(nombre)
-        # EL CATÁLOGO TITULA EN SINGULAR: «Macrogoteros» devolvía 2 productos que los filtros
-        # de relevancia descartaban por «solo compartir una palabra genérica» y el agente
-        # contestaba que no tenía un macrogotero que SÍ está (provider 36, 12:14).
-        _singular = _singularizar_termino(nombre)
-        if _singular and _singular != nombre:
-            logger.info("buscar_medicamento: plural → singular '%s' → '%s'", nombre, _singular)
-            nombre = _singular
         # «30 tabletas» / «caja de 30» NO es un medicamento: refina el último que se buscó.
         if nombre and _es_solo_presentacion(nombre):
             _previo = str(getattr(self, "last_term", "") or "").strip()
@@ -4699,7 +4692,17 @@ class ToolRuntime:
             self.aviso_sinonimo = _aviso_sin
             self.busqueda_por_sinonimo = True
             self.sinonimos_usados[_normalizar_tildes(nombre.lower()).strip()] = _nombre_sin
-        data = await self._ctx.crm.get_products(self._provider_id, q=nombre, limit=20)
+        # EL CATÁLOGO TITULA EN SINGULAR: «Macrogoteros» devolvía 2 productos que los filtros
+        # de relevancia descartaban y el agente contestaba que no tenía un macrogotero que SÍ
+        # está. Se singulariza SOLO la consulta, DESPUÉS del veto de autorización (si se
+        # cambiara `nombre` antes, el veredicto del backstop —que va por término— no casa).
+        _q = nombre
+        _singular = _singularizar_termino(nombre)
+        if _singular and _singular != nombre:
+            logger.info("buscar_medicamento: plural → singular en la consulta: '%s' → '%s'",
+                        nombre, _singular)
+            _q = _singular
+        data = await self._ctx.crm.get_products(self._provider_id, q=_q, limit=20)
         self.last_term = nombre
         # Formas de pago del tenant (markdown `paymenType` de providers/{id}).
         # El CRM las devuelve en el mismo response; se cachean en el runtime para
