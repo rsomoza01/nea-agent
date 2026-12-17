@@ -4005,6 +4005,18 @@ class ToolRuntime:
             return None  # el crudo traía dosis y el inferido la perdería
         return inferido
 
+    def _dentro_del_presupuesto(self) -> bool:
+        """¿Queda tiempo del presupuesto de ESTA búsqueda?
+
+        Cada búsqueda que no encuentra nada arrancaba la cascada completa (tokens del catálogo,
+        principio activo, variantes por typo con LLM, marcas). Medido: «cincha pélvica» —
+        inexistente— gastó **27,6 s en una sola llamada**, y el turno entero 57 s (provider 36,
+        2026-12-17 19:28). El presupuesto del turno no bastaba: hay que cortar DENTRO de la
+        búsqueda.
+        """
+        limite = getattr(self, "deadline_medicamento", None)
+        return limite is None or time.monotonic() < limite
+
     def _presupuesto_rescates_agotado(self) -> bool:
         """¿Ya se gastó el tiempo de rescates del turno?
 
@@ -4281,6 +4293,14 @@ class ToolRuntime:
         # ('buscapina grageas' → 'buscapina') y con él se pierde la forma pedida, así que
         # se guarda aparte para el cache del turno y para recuperar la forma.
         nombre_pedido = nombre
+        # PRESUPUESTO POR BÚSQUEDA: pasado este instante no se gastan rescates (catálogo por
+        # prefijos, equivalencias, marcas, variantes con LLM). Medido: «cincha pélvica»
+        # —inexistente— gastaba 27,6 s en UNA búsqueda y el turno entero 57 s.
+        try:
+            _presupuesto = float(os.environ.get("NEA_PRESUPUESTO_BUSQUEDA_S", "6"))
+        except ValueError:
+            _presupuesto = 6.0
+        self.deadline_medicamento = time.monotonic() + max(2.0, _presupuesto)
         # El principio activo resuelto es de ESTA búsqueda, no del turno: si no se limpia, el
         # ácido acetilsalicílico de ASAPROL se le achacaba al acetaminofén y al citrato de
         # magnesio (provider 36, 2026-12-12 18:29).
@@ -4824,7 +4844,7 @@ class ToolRuntime:
         if products:
             nucleo = _nucleo_ausente(nombre, products)
             token_ok = None
-            if nucleo:
+            if nucleo and self._dentro_del_presupuesto():
                 tokens_cat = await _tokens_catalogo_por_prefijos(
                     self._ctx.crm, self._provider_id, nucleo
                 )
@@ -5236,7 +5256,11 @@ class ToolRuntime:
             # reformula la consulta. El término encontrado se guarda como
             # `last_term` para que el refinamiento posterior ("de 500 mg") siga
             # funcionando sobre la grafía correcta.
-            _variantes = _variantes_typo(nombre) if self._rescates_caros_permitidos() else []
+            _variantes = (
+                _variantes_typo(nombre)
+                if self._rescates_caros_permitidos() and self._dentro_del_presupuesto()
+                else []
+            )
             if not _variantes and not self._rescates_caros_permitidos():
                 logger.info(
                     "buscar_medicamento: '%s' — sin rescates (consulta de varios medicamentos)",
@@ -5557,7 +5581,13 @@ class ToolRuntime:
         # conoce, así que se consulta SIEMPRE que el catálogo tenga más de las mostradas.
         # Con CUATRO o más opciones ya no se cruza: sumar más alarga la respuesta y gasta una
         # llamada al CRM por medicamento (con diez medicamentos agotaba el turno).
-        if products and self._provider_id and nombre and len(products) < 4:
+        if (
+            products
+            and self._provider_id
+            and nombre
+            and len(products) < 4
+            and self._dentro_del_presupuesto()
+        ):
             _info_eq = await self._info_equivalencias(nombre)
             _total_cat = int(_info_eq.get("total") or 0)
             if _total_cat > len(products):
@@ -6154,7 +6184,11 @@ class ToolRuntime:
         principio = _termino_sin_forma(nombre).strip().lower()
         if not principio:
             return []
-        marcas = await self._marcas_comerciales_de(principio)
+        marcas = (
+            await self._marcas_comerciales_de(principio)
+            if self._dentro_del_presupuesto()
+            else []
+        )
         if not marcas:
             return []
         dentro: list[dict[str, Any]] = []
