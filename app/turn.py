@@ -1689,6 +1689,8 @@ async def run_turn(
         clean = _sin_encabezado_huerfano(clean)
         # Y sin ninguna opción, «escribe LISTO / quiero 2 cajas de la opción 3» sobra.
         clean = _sin_cierre_sin_lista(clean)
+        # Nada puede ir DESPUÉS del cierre: el mensaje se leía como dos respuestas pegadas.
+        clean = _cierre_al_final(clean)
         # «Lo tengo en: …» sin lista que lo respalde no le sirve al cliente: si no hay
         # ninguna opción (💊) en el mensaje, esa coletilla se cae.
         if "💊" not in clean:
@@ -7716,6 +7718,46 @@ def _sin_cierre_sin_lista(texto: str) -> str:
     return limpio
 
 
+def _cierre_al_final(texto: str) -> str:
+    """El bloque de cierre (👉 Ejemplo 🛒 ✅) va AL FINAL, siempre.
+
+    Visto en producción (provider 36, 2026-12-17 17:44): la lista de TAMSULON salió con su
+    cierre y DESPUÉS siguieron «Lo tengo en: 50 mg.» y otro aviso de «No disponibles», así que
+    el mensaje se leía como dos respuestas pegadas. Lo que aparezca detrás del cierre se sube
+    ANTES del cierre.
+    """
+    if not texto or "escribe LISTO" not in texto:
+        return texto
+    lineas = texto.splitlines()
+    idx_cierre = next(
+        (i for i, ln in enumerate(lineas) if "Para agregar al carrito" in ln), None
+    )
+    if idx_cierre is None:
+        return texto
+    idx_fin = next(
+        (i for i, ln in enumerate(lineas) if "escribe LISTO" in ln), len(lineas) - 1
+    )
+    cola = [ln for ln in lineas[idx_fin + 1:] if ln.strip()]
+    # El texto puede venir PEGADO en la misma línea del ✅ («…resumen de tu pedido. Lo tengo
+    # en: 50 mg.»). Se separa también.
+    _cierre_canonico = (
+        "✅ Cuando termines, escribe LISTO y te muestro el resumen de tu pedido."
+    )
+    linea_fin = lineas[idx_fin]
+    if linea_fin.strip().startswith(_cierre_canonico.strip()):
+        resto = linea_fin.strip()[len(_cierre_canonico.strip()):].strip()
+        if resto:
+            cola.insert(0, resto)
+            lineas = lineas[:idx_fin] + [_cierre_canonico]
+    if not cola:
+        return texto
+    cuerpo = lineas[:idx_cierre]
+    while cuerpo and not cuerpo[-1].strip():
+        cuerpo.pop()
+    logger.info("respuesta: había %d línea(s) después del cierre — se suben antes", len(cola))
+    return "\n".join(cuerpo + [""] + cola + [""] + lineas[idx_cierre:idx_fin + 1]).strip()
+
+
 def _sin_encabezado_huerfano(texto: str) -> str:
     """Quita un encabezado en mayúsculas que se quedó sin ninguna opción debajo.
 
@@ -11260,7 +11302,19 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
         _lineas_txt = limpio_txt.splitlines()
         for _i, _l in enumerate(_lineas_txt):
             if re.match(r"\s*(?:[-•*·⁃●○◦▪▫■□‣∙❖►▶◆◇][\u2060\u200b\ufeff]*|\d+[.)])\s*\S", _l):
-                limpio_txt = "\n".join(_lineas_txt[_i:])
+                # PERO SOLO SI DE VERDAD ES UN ENCABEZADO. «Amikacina, Biglin EV 500 MG»
+                # abría la lista y se descartaba como si fuera el título: el medicamento
+                # desaparecía y el resto se leía como un solo término (provider 36,
+                # 2026-12-17 17:44). Si la línea trae DOSIS, es un medicamento más.
+                _previas = [x for x in _lineas_txt[:_i] if x.strip()]
+                _es_encabezado = bool(_previas) and not any(
+                    re.search(r"\d+\s*(?:mg|ml|gr?|mcg|ui|%|g)\b", x, re.I) for x in _previas
+                ) and all(
+                    x.strip().endswith(":") or len(x.strip().split()) <= 6 for x in _previas
+                )
+                limpio_txt = "\n".join(_lineas_txt[:_i] if not _es_encabezado else []) + (
+                    "\n" if not _es_encabezado else ""
+                ) + "\n".join(_lineas_txt[_i:])
                 break
         trozos = [
             p.strip()
