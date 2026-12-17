@@ -3571,6 +3571,18 @@ async def _tool_loop(
                             )
                             ya_mostrados.append(titulo.strip().upper() or med.strip().upper())
                             continue
+                        # Si NINGÚN producto nombra lo que pidió (una marca que el catálogo
+                        # no tiene, con otro fármaco en su lugar), se dice en el grupo en vez
+                        # de dejar que el guard de encabezados borre la lista sin explicación.
+                        if (
+                            prods
+                            and _term_ef.strip().upper() not in avisos
+                            and not _termino_nombrado_en_productos(_term_ef, prods)
+                        ):
+                            avisos[_term_ef.strip().upper()] = (
+                                f"ℹ️ No tengo {_term_ef.strip().upper()}; "
+                                "por principio activo tengo:"
+                            )
                         if prods:
                             # el 3.er elemento es el nombre que escribió el cliente:
                             # `_formatear_receta` lo usa para decir «de GESLUTIN los
@@ -7730,6 +7742,37 @@ def _sin_cierre_sin_lista(texto: str) -> str:
     return limpio
 
 
+def _termino_nombrado_en_productos(termino: str, productos: list[dict[str, Any]]) -> bool:
+    """¿Algún producto NOMBRA alguna palabra del término que escribió el cliente?
+
+    «Analper Fem Plus» devuelve cinco ACETAMINOFEN… y `_grupos_con_el_encabezado_correcto`
+    borraba los cinco en silencio: el medicamento desaparecía de la respuesta sin decir nada
+    (provider 36, 2026-12-17 17:44, de cinco medicamentos quedó uno). Con esto se detecta antes
+    y se responde «por principio activo tengo:», que es honesto y conserva la información.
+    """
+    # Las palabras de marketing/presentación NO identifican el producto: con «Analper Fem
+    # Plus» basta que un ACETAMINOFEN PLUS traiga «plus» para darse por nombrado, y el grupo
+    # se borraba igual. Manda el núcleo de la marca.
+    _GENERICAS = {
+        "plus", "forte", "fem", "duo", "junior", "max", "ultra", "natural", "systems",
+        "life", "pediatrico", "pediatrica", "jarabe", "crema", "grageas", "capsulas",
+        "tabletas", "comprimidos", "gotas", "suspension", "solucion", "ampolla", "lab",
+        "laboratorio", "medical", "farma", "generico",
+    }
+    palabras = [w for w in _palabras_de(termino) if len(w) >= 4 and w not in _GENERICAS]
+    if not palabras or not productos:
+        return True
+    for p in productos:
+        titulo = _palabras_de(str(p.get("producto") or p.get("nombre") or p.get("title") or ""))
+        for w in palabras:
+            for t in titulo:
+                if w in t or t in w or _prefijo_comun(w, t) >= 3:
+                    return True
+                if difflib.SequenceMatcher(None, w, t).ratio() >= 0.8:
+                    return True
+    return False
+
+
 def _solo_los_grupos_pedidos(texto: str, runtime: Any) -> str:
     """En una RECETA, un grupo solo vale si su ENCABEZADO es uno de los medicamentos pedidos.
 
@@ -7751,7 +7794,9 @@ def _solo_los_grupos_pedidos(texto: str, runtime: Any) -> str:
         if isinstance(valor, (list, tuple)):
             fuentes.extend(str(v) for v in valor)
     for fuente in fuentes:
-        pedidos |= {w for w in _palabras_de(fuente)}
+        # Las VIÑETAS no son parte de la palabra: «*Genurin» daba el token «*genurin» y el
+        # grupo de Genurin se borraba por «no pedido» (provider 36, 2026-12-17 23:39).
+        pedidos |= {w for w in _palabras_de(re.sub(r"[*#•·▪–—]+", " ", fuente))}
     if not pedidos:
         return texto
     lineas = texto.splitlines()
@@ -7783,8 +7828,17 @@ def _solo_los_grupos_pedidos(texto: str, runtime: Any) -> str:
                 while salida and salida[-1].strip() and not _RE_LINEA_PRODUCTO.match(salida[-1]):
                     salida.pop()
             continue
-        if linea.strip() and not linea.strip().startswith("$"):
-            encabezado = linea.strip()
+        # Solo una línea LIMPIA puede ser encabezado: un aviso («⚠️ No tengo de 100 mg…»,
+        # «ℹ️ … por principio activo tengo:») no lo es, y tomarlo como tal borraba el grupo
+        # entero porque sus palabras no están en lo que pidió el cliente.
+        _limpia = linea.strip()
+        if (
+            _limpia
+            and not _limpia.startswith(("$", "⚠️", "ℹ️", "+", "👉", "🛒", "✅"))
+            and "No tengo" not in _limpia
+            and "principio activo" not in _limpia
+        ):
+            encabezado = _limpia
         salida.append(linea)
         i += 1
     if not quitados:
@@ -7910,11 +7964,9 @@ def _palabras_del_turno(runtime: Any, texto_cliente: str) -> set[str]:
     if alias:
         fuentes.extend(str(a) for a in alias)
     for fuente in fuentes:
-        for w in _palabras_de(fuente):
-            if len(w) >= 4:
-                palabras.add(w)
-            else:
-                palabras.add(w)
+        # Sin viñetas: «*Genurin» no es la palabra «genurin».
+        for w in _palabras_de(re.sub(r"[*#•·▪–—]+", " ", fuente)):
+            palabras.add(w)
     return palabras
 
 
@@ -8291,9 +8343,39 @@ def _un_solo_aviso_de_falta(texto: str) -> str:
         return texto
     # Varios avisos pueden venir en la MISMA línea («⚠️ No tengo de 65 mg. ⚠️ No tengo
     # HIERRO BISGLICINATO 65 MG.»): se reducen también.
+    # SOLO dentro de la MISMA línea. Antes se partía el texto ENTERO por cada ⚠️ y se
+    # fusionaban avisos de medicamentos distintos: en una receta de cinco, los de MACRODANTINA
+    # y TAMSULOM se juntaban en uno y quedaba «TAMSULOM. Lo tengo en: 0.» además de perder los
+    # encabezados (provider 36, 2026-12-17 17:44).
+    _lineas_previas = texto.splitlines()
+    _rehechas: list[str] = []
+    _fusionadas = 0
+    for _ln in _lineas_previas:
+        _trozos_ln = re.split(r"\s*(?=⚠️|⚠)", _ln)
+        _avisos_ln = [t for t in _trozos_ln if _RE_AVISO_FALTA.match(t.strip())]
+        if len(_avisos_ln) >= 2:
+            _elegido = max((t.strip() for t in _avisos_ln), key=len)
+            _det = ""
+            for a in _avisos_ln:
+                m = re.search(r"Lo tengo en:[^.]*\.", a)
+                if m and m.group(0) not in _elegido:
+                    _det = m.group(0).strip()
+                    break
+            if _det and _det not in _elegido:
+                _elegido = (
+                    f"{_elegido} {_det}" if _elegido.rstrip().endswith(":")
+                    else f"{_elegido.rstrip('.')}. {_det}"
+                )
+            _rehechas.append(_elegido)
+            _fusionadas += 1
+        else:
+            _rehechas.append(_ln)
+    if _fusionadas:
+        logger.info("respuesta: %d línea(s) con varios «no tengo» se reducen a uno", _fusionadas)
+        texto = "\n".join(_rehechas)
     _trozos = re.split(r"\s*(?=⚠️|⚠)", texto)
     _avisos_linea = [t for t in _trozos if _RE_AVISO_FALTA.match(t.strip())]
-    if len(_avisos_linea) >= 2:
+    if False:
         elegido = max((t.strip() for t in _avisos_linea), key=len)
         # El «Lo tengo en: …» de un aviso descartado no se pierde.
         _detalle = ""
@@ -8314,7 +8396,18 @@ def _un_solo_aviso_de_falta(texto: str) -> str:
         )
         texto = "\n\n".join([elegido] + [r.strip() for r in resto])
     lineas = texto.splitlines()
-    idx = [i for i, ln in enumerate(lineas) if _RE_AVISO_FALTA.match(ln.strip())]
+    # SOLO avisos CONTIGUOS: si están separados por el encabezado o la lista de otro
+    # medicamento, son de otro grupo y fusionarlos le pone a un medicamento el aviso de otro
+    # («MACRODANTINA ⚠️ No tengo de 0.4 mg…», que era de TAMSULOM).
+    idx: list[int] = []
+    for i, ln in enumerate(lineas):
+        if not _RE_AVISO_FALTA.match(ln.strip()):
+            continue
+        # Se admite una línea en blanco entre avisos (el caso del hierro venía así), pero no
+        # un encabezado ni una lista: eso ya es otro medicamento.
+        if idx and any(ln.strip() for ln in lineas[idx[-1] + 1:i]):
+            break
+        idx.append(i)
     if len(idx) < 2:
         return texto
     avisos = [lineas[i].strip() for i in idx]
