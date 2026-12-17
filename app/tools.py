@@ -3019,7 +3019,7 @@ def _nucleo_ausente(term: str, products: list[dict[str, Any]]) -> str | None:
 
 
 async def _tokens_catalogo_por_prefijos(
-    crm: Any, provider_id: str | None, nucleo: str
+    crm: Any, provider_id: str | None, nucleo: str, deadline: float | None = None
 ) -> set[str]:
     """Sondea el catálogo con prefijos DECRECIENTES del núcleo y devuelve sus tokens.
 
@@ -3031,6 +3031,11 @@ async def _tokens_catalogo_por_prefijos(
     for n_p in _PREFIJOS_SONDEO:
         if n_p > len(nucleo):
             continue
+        # SONDEOS DECRECIENTES CONTRA EL CRM: hasta cinco búsquedas de 1-1,5 s cada una. Si se
+        # acabó el presupuesto de la búsqueda, se corta aquí (era el grueso de los 20 s de
+        # «faja pélvica»).
+        if deadline is not None and time.monotonic() > deadline:
+            break
         try:
             d_p = await crm.get_products(provider_id, q=nucleo[:n_p], limit=25)
         except Exception:
@@ -4846,7 +4851,7 @@ class ToolRuntime:
             token_ok = None
             if nucleo and self._dentro_del_presupuesto():
                 tokens_cat = await _tokens_catalogo_por_prefijos(
-                    self._ctx.crm, self._provider_id, nucleo
+                    self._ctx.crm, self._provider_id, nucleo, self.deadline_medicamento
                 )
                 token_ok, ratio_t, margen_t = _mejor_token_catalogo(nucleo, tokens_cat)
                 if (
@@ -5308,7 +5313,7 @@ class ToolRuntime:
             nucleo_typo = nombre.strip().lower().split()[-1] if nombre.strip() else ""
             prefijo_typo = " ".join(nombre.strip().split()[:-1])
             tokens_cat = await _tokens_catalogo_por_prefijos(
-                self._ctx.crm, self._provider_id, nucleo_typo
+                self._ctx.crm, self._provider_id, nucleo_typo, self.deadline_medicamento
             )
             token_ok, ratio_t, margen_t = _mejor_token_catalogo(nucleo_typo, tokens_cat)
             if (
