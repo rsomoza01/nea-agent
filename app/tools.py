@@ -2821,6 +2821,36 @@ def _termino_es_de_la_receta(runtime: Any, nombre: str) -> bool:
     return False
 
 
+_ENVASE_O_PRESENTACION = frozenset({
+    "caja", "cajas", "unidad", "unidades", "blister", "blisters", "frasco", "fco", "tubo",
+    "sobre", "sobres", "pote", "botella", "ampolla", "ampollas", "jeringa", "jeringas",
+    "pluma", "lata", "tarro", "vial", "viales", "sachet", "display", "estuche",
+})
+
+
+def _es_solo_presentacion(termino: str) -> bool:
+    """¿El término es SOLO la presentación («30 tabletas», «caja de 30»), sin fármaco?
+
+    Caso real (provider 36, 2026-12-16 11:43): «Pregnisona de 5 mg de **30 tabletas**» se
+    partió en dos medicamentos y el segundo —«30 TABLETAS»— se buscó en el catálogo, que
+    devolvió VITALIT NATAL D CALCIO +D bajo ese encabezado. La presentación refina el
+    medicamento que se acaba de nombrar; no es otro medicamento.
+    """
+    t = _normalizar_tildes((termino or "").lower())
+    palabras = re.findall(r"[a-zñáéíóúü]+", t)
+    if not palabras:
+        return True  # solo números y signos («30», «x 30»)
+    for w in palabras:
+        if _es_forma_farmaceutica(w):
+            continue
+        if w in _ENVASE_O_PRESENTACION or w in _MULETILLAS_CONVERSACION:
+            continue
+        if w in _PALABRAS_DE_CONSULTA_TOOLS:
+            continue
+        return False
+    return True
+
+
 def _es_forma_farmaceutica(palabra: str) -> bool:
     """¿La palabra es una FORMA farmacéutica (jarabe, tabletas, crema…)?
 
@@ -4196,6 +4226,28 @@ class ToolRuntime:
         # miss. Se quitan las palabras de relleno del PRINCIPIO (solo del principio: «gotas
         # del carmen» no se toca).
         nombre = _sin_muletillas_iniciales(nombre)
+        # «30 tabletas» / «caja de 30» NO es un medicamento: refina el último que se buscó.
+        if nombre and _es_solo_presentacion(nombre):
+            _previo = str(getattr(self, "last_term", "") or "").strip()
+            if _previo and not getattr(self, "no_hay_con_ese_nombre", False):
+                logger.info(
+                    "buscar_medicamento: '%s' es solo la PRESENTACIÓN — se refina '%s'",
+                    nombre, _previo,
+                )
+                nombre = f"{_previo} {nombre}".strip()
+            else:
+                logger.info(
+                    "buscar_medicamento: '%s' es solo la PRESENTACIÓN y no hay medicamento "
+                    "previo — no se busca", nombre,
+                )
+                return {
+                    "ok": False,
+                    "error": "solo_presentacion",
+                    "detalle": (
+                        "Ese texto es la PRESENTACIÓN (cantidad, tabletas, cajas), no un "
+                        "medicamento. Pregunta qué medicamento necesita."
+                    ),
+                }
         # El término TAL COMO LO PIDIERON. Más abajo `nombre` se queda con el sustantivo
         # ('buscapina grageas' → 'buscapina') y con él se pierde la forma pedida, así que
         # se guarda aparte para el cache del turno y para recuperar la forma.
@@ -4649,6 +4701,44 @@ class ToolRuntime:
         # nombró un fármaco. Sin esto, 'calox' devolvía 21 productos de esa marca como
         # respuesta a la foto de una FEXOFENADINA.
         if products and _es_nombre_de_laboratorio(nombre, products):
+            # SI EL LABORATORIO ES EL DE LO QUE YA SE MOSTRÓ, SE CONFIRMA.
+            #
+            # El cliente leyó «PREDNISONA 50MG X10 TAB VO CALOX» y contestó «Calox»: está
+            # confirmando la marca, no pidiendo otra cosa. Negar («No tengo CALOX») es
+            # incoherente con lo que acaba de ver (provider 36, 2026-12-16 11:43).
+            _lab = _normalizar_tildes(nombre.lower())
+            _previos = [
+                p for p in (getattr(self, "last_products", None) or [])
+                if _lab
+                and (
+                    _lab in _normalizar_tildes(str(p.get("producto") or p.get("nombre") or "").lower())
+                    or _lab in _normalizar_tildes(str(p.get("laboratorio") or "").lower())
+                )
+            ]
+            if _previos:
+                logger.info(
+                    "buscar_medicamento: '%s' es el laboratorio de lo ya mostrado — se confirma",
+                    nombre,
+                )
+                self.es_laboratorio = True
+                self.med_not_found = False
+                self.last_products = _previos
+                self.last_options = sorted(
+                    _previos,
+                    key=lambda p: (p.get("precio") if isinstance(p.get("precio"), (int, float)) else 0),
+                )
+                return {
+                    "ok": True,
+                    "products": _previos,
+                    "provider": data.get("provider"),
+                    "match": "laboratorio_confirmado",
+                    "instrucciones": (
+                        f"'{nombre}' es el LABORATORIO del producto que ya le mostraste, no otro "
+                        "medicamento. Confírmalo en una línea («sí, es de "
+                        f"{nombre.strip().title()}, la que te mostré») y NO busques ni ofrezcas "
+                        "más productos de esa marca."
+                    ),
+                }
             logger.info(
                 "buscar_medicamento: '%s' es un LABORATORIO (no un medicamento) — "
                 "descarto los %d productos de esa marca", nombre, len(products),
