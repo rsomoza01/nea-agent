@@ -3124,16 +3124,18 @@ async def _tool_loop(
                     # línea con comas o 'y' ("precio de valsartan e hidroclorotiazida y
                     # omeprazol"): da un solo trozo. `_medicamentos_enumerados` respeta
                     # los separadores y devuelve cada medicamento por separado.
-                    medicamentos = _medicamentos_enumerados(contenido_cliente)
-                    if len(medicamentos) < 2:
-                        # LISTA SEPARADA POR PUNTOS: «Ampolla de A. Ampolla de B. Bureta de 50cc.»
-                        por_oraciones = _medicamentos_por_oraciones(contenido_cliente)
-                        if len(por_oraciones) >= 3:
-                            logger.info(
-                                "backstop lista (oraciones separadas por punto): %d medicamento(s) — %s",
-                                len(por_oraciones), por_oraciones[:8],
-                            )
-                            medicamentos = por_oraciones
+                    # LISTA SEPARADA POR PUNTOS, PRIMERO: «Ampolla de A. Ampolla de B. Bureta de
+                    # 50cc.» Los separadores por coma/conjunción solo veían DOS trozos de los
+                    # ocho y el resto se quedaba fuera de la respuesta (provider 36, 12:14).
+                    por_oraciones = _medicamentos_por_oraciones(contenido_cliente)
+                    if len(por_oraciones) >= 3:
+                        logger.info(
+                            "backstop lista (oraciones separadas por punto): %d medicamento(s) — %s",
+                            len(por_oraciones), por_oraciones[:8],
+                        )
+                        medicamentos = por_oraciones
+                    else:
+                        medicamentos = _medicamentos_enumerados(contenido_cliente)
                     if len(medicamentos) < 2:
                         # Lista pegada con DOBLES ESPACIOS y sin comas: los
                         # separadores de `_RE_SEP_LISTA` no la ven.
