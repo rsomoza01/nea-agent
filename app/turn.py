@@ -3782,6 +3782,12 @@ async def _tool_loop(
                         # que el cliente no pidió (provider 36, 2026-12-17 15:21: «la estamos
                         # buscando urgente y no la hemos conseguido» → TOALLAS POST PARTO).
                         receta_final = _solo_lo_del_turno(receta_final, runtime)
+                        # El cierre va al final, también aquí: esta respuesta salió con el
+                        # cierre en medio y «Lo tengo en: 50 mg.» pegado al ✅ (provider 36,
+                        # 2026-12-17 17:44) porque la receta no pasa por `run_turn`.
+                        receta_final = _sin_encabezado_huerfano(receta_final)
+                        receta_final = _sin_cierre_sin_lista(receta_final)
+                        receta_final = _cierre_al_final(receta_final)
                         # GUARDAR LO QUE SE MOSTRÓ. La receta se envía directo y NO pasa por
                         # el final de `run_turn`, así que la lista no quedaba persistida: el
                         # turno siguiente no sabía qué se había mostrado y volvía a pegar el
