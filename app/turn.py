@@ -2774,7 +2774,11 @@ async def _tool_loop(
                 }
             )
         # El LLM confirmará en la siguiente ronda con el resultado real.
-    for _ in range(MAX_TOOL_ROUNDS):
+    # En una LISTA larga el modelo no va a converger: prueba variantes de cada nombre y gasta
+    # ronda tras ronda (9 búsquedas, 41,5 s, y aun así se cerró con el respaldo determinista).
+    # Con cuatro o más medicamentos se le dan menos rondas: la lista la arma el código.
+    _larga = int(getattr(runtime, "medicamentos_del_turno", 0) or 0) >= 4
+    for _ in range(3 if _larga else MAX_TOOL_ROUNDS):
         reply = await ctx.llm.complete(messages, tools=schemas)
         if not reply.tool_calls:
             # Backstop de carrito: si el cliente respondió con una CANTIDAD y hay un
