@@ -595,6 +595,8 @@ _MULETILLAS_CONVERSACION = {
     # (provider 36, 2026-12-16 16:45).
     # «OCR de la imagen: …» se colaba como parte del término («ocr ibecar 150mg»).
     "ocr", "imagen", "foto", "captura", "adjunto",
+    # «yelco NÚMERO 24»: el número es parte de la pregunta, no del nombre.
+    "numero", "número", "num", "nro", "n", "no",
     "pueden", "puede", "podrian", "podrían", "podemos", "pudieran", "sabran", "sabrán",
     "informan", "informarme", "indicar", "indicarme", "facilitan", "facilitarme",
     "colaboran", "colaborarme", "ayudan", "ayudarme",
@@ -5637,9 +5639,18 @@ class ToolRuntime:
             # Una palabra del pedido que NO aparece en ningún título (con tolerancia a typos)
             # significa que esa variante no existe: HEPAFOL **B12** → solo hay HEPAFOL a secas,
             # y el modelo improvisaba «⚠️ No tengo B12. De HEPAFOL CAP hay esto».
+            # EL LABORATORIO QUE EL CLIENTE ESCRIBE NO ES EL FÁRMACO: «Jelco número 24
+            # KX MEDICAL» — 'kx' y 'medical' están en el campo `laboratorio` de lo devuelto,
+            # así que no cuentan como palabra ausente (provider 36, 2026-12-17 12:37).
+            _palabras_lab: set[str] = set()
+            for _p in products:
+                for _w in _normalizar_tildes(str(_p.get("laboratorio") or "").lower()).split():
+                    if len(_w) >= 2:
+                        _palabras_lab.add(_w)
             _faltan_palabras = [
                 w
                 for w in _palabras_pedidas
+                if w not in _palabras_lab
                 # LA DOSIS NO ES UN NOMBRE. «azitromicina suspensión 200 mg/5 ml» se marcaba
                 # «no está en ningún título: ['200', 'mg/5']» porque el título trae
                 # «200MG/5ML» como un solo token; y de ahí se descartaba el producto que SÍ
