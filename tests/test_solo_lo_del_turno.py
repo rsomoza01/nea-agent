@@ -41,8 +41,16 @@ def _rt(cliente: str, **extra):
 
 
 def test_la_manteca_que_nadie_pidio_se_cae():
+    # En el turno real hubo término buscado (el cliente nombró «yelco 24»), y es lo que habilita
+    # el filtro: sin ningún término del turno, la válvula de escape lo deja pasar a propósito.
     salida = _solo_lo_del_turno(
-        TEXTO, _rt("Buenas tardes, tienen el yelco número 24 Kx medical??", alias_usado=("yelco", "jelco"))
+        TEXTO,
+        _rt(
+            "Buenas tardes, tienen el yelco número 24 Kx medical??",
+            last_term="jelco 24",
+            last_products_term="jelco 24",
+            alias_usado=("yelco", "jelco"),
+        ),
     )
     assert "MANTECA" not in salida, salida
     assert "JELCO N° 24" in salida, salida
