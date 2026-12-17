@@ -66,3 +66,25 @@ def test_si_dejaria_la_respuesta_vacia_no_se_toca():
     texto = "MANTECA\n💊 1. MANTECA DE CACAO BIOVITALE LIPSTICK\n   $1,97"
     # El cliente nombró «manteca»: se queda.
     assert _solo_lo_del_turno(texto, _rt("precio de la manteca de cacao")) == texto
+
+
+def test_si_ninguna_opcion_es_del_producto_pedido_se_reemplaza():
+    """Elsa Bolívar (provider 36, 2026-12-17 18:33): foto de un glucómetro BLOODGOOD y el agente
+    contestó con ALIVET FORTE FRÍO CALIENTE LIMÓN."""
+    texto = "ALIVET\n💊 1. ALIVET FORTE FRIO CALIENTE LIMON   X1 SOBRES\n   $1,40  |  Bs 1.315,88"
+    rt = _rt(
+        "Buenas tardes preciosa de cada uno por favor",
+        last_term="bloodgood",
+        last_products_term="bloodgood",
+        last_ocr_term="bloodgood medidor de glucosa",
+    )
+    salida = _solo_lo_del_turno(texto, rt)
+    assert "ALIVET" not in salida, salida
+    assert "No tengo BLOODGOOD" in salida, salida
+
+
+def test_una_recomendacion_con_opciones_raras_no_se_toca():
+    """«algo para el dolor» → el agente recomienda: la válvula de escape sigue viva."""
+    texto = "IBUPROFENO\n💊 1. IBUPROFENO 400MG X 10 TAB\n   $2,00"
+    rt = _rt("tienen algo para el dolor?", pide_recomendacion=True)
+    assert _solo_lo_del_turno(texto, rt) == texto

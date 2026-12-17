@@ -7820,9 +7820,18 @@ def _solo_lo_del_turno(texto: str, runtime: Any) -> str:
                 return w
         return ""
 
-    # ¿El cliente nombró al menos algo que aparezca en las opciones? Si no, no se filtra.
     nucleos = [_nucleo(lineas[i]) for i in idx]
-    if not any(n and n in permitidas for n in nucleos):
+    # La válvula de escape es SOLO para una recomendación («algo para el dolor»): ahí no hay
+    # término que comparar. Si el cliente nombró o fotografió algo, las opciones tienen que
+    # corresponder a eso.
+    # Sin NINGÚN término del turno no hay con qué comparar: es una recomendación.
+    hay_termino = bool(
+        str(getattr(runtime, "last_products_term", "") or "").strip()
+        or str(getattr(runtime, "last_term", "") or "").strip()
+        or str(getattr(runtime, "last_ocr_term", "") or "").strip()
+        or getattr(runtime, "medicamentos_receta", None)
+    )
+    if getattr(runtime, "pide_recomendacion", False) or not hay_termino:
         return texto
     fuera: set[int] = set()
     opciones_fuera = 0
@@ -7840,9 +7849,35 @@ def _solo_lo_del_turno(texto: str, runtime: Any) -> str:
         opciones_fuera += 1
         if i + 1 < len(lineas) and re.match(r"^\s*\$", lineas[i + 1]):
             fuera.add(i + 1)
-    # Si se caería TODA la lista, no se toca: mejor una lista imperfecta que una vacía.
-    if not fuera or opciones_fuera >= len(idx):
+    if not fuera:
         return texto
+    # TODA la lista es de otro medicamento: se cae y se dice la verdad.
+    #
+    # Caso real (provider 36, Elsa Bolívar, 2026-12-17 18:33): la clienta mandó la foto de un
+    # glucómetro BLOODGOOD y el agente contestó con **ALIVET FORTE FRÍO CALIENTE LIMÓN**. La
+    # válvula de escape («si no coincide nada, no filtro») dejaba pasar justo eso.
+    if opciones_fuera >= len(idx):
+        termino = (
+            str(getattr(runtime, "last_products_term", "") or "").strip()
+            or str(getattr(runtime, "last_term", "") or "").strip()
+        ).upper()
+        aviso = (
+            f"⚠️ No tengo {termino}. ¿Me confirmas el nombre del producto como aparece en la "
+            "caja?" if termino else
+            "⚠️ No encontré ese producto. ¿Me confirmas el nombre como aparece en la caja?"
+        )
+        prosa = [
+            ln for i, ln in enumerate(lineas)
+            if not re.match(r"^\s*💊\s*\d+\.", ln) and not re.match(r"^\s*\$", ln)
+        ]
+        logger.warning(
+            "respuesta: ninguna de las %d opción(es) es del medicamento que el cliente pidió "
+            "(%s) — se reemplaza la lista", len(idx), termino or "sin término",
+        )
+        cuerpo = _sin_encabezado_huerfano(
+            re.sub(r"\n{3,}", "\n\n", "\n".join(prosa)).strip()
+        )
+        return f"{cuerpo}\n\n{aviso}".strip() if cuerpo else aviso
     quedan = [ln for i, ln in enumerate(lineas) if i not in fuera]
     n = 0
     for j, ln in enumerate(quedan):
