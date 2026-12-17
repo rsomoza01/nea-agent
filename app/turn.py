@@ -7944,6 +7944,22 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
     )
     if not titulos.strip():
         return texto
+    # SI LA PALABRA SE RESOLVIÓ POR ALIAS, NO FALTA: «yelco» → JELCO. Sin esto el guard
+    # borraba la lista y la respuesta quedaba en «Sí, el Jelco 24 está disponible» sin
+    # ninguna opción debajo (provider 36, 2026-12-17 12:38).
+    _alias = getattr(runtime, "alias_usado", None)
+    _palabras_alias: set[str] = set()
+    if _alias:
+        for _p in _alias:
+            for _w in _normalizar_tildes(str(_p or "").lower()).split():
+                if len(_w) >= 3:
+                    _palabras_alias.add(_w)
+    # El LABORATORIO que el cliente escribe («KX MEDICAL») tampoco: está en la ficha.
+    for _p in (getattr(runtime, "last_products", None) or getattr(runtime, "productos_turno", None) or []):
+        if isinstance(_p, dict):
+            for _w in _normalizar_tildes(str(_p.get("laboratorio") or "").lower()).split():
+                if len(_w) >= 3:
+                    _palabras_alias.add(_w)
     faltan: list[str] = []
     for bruto in _normalizar_tildes(cliente.lower()).split():
         palabra = bruto.strip(".,;:?!()[]")
@@ -7964,6 +7980,8 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
             or _es_palabra_del_motivo(palabra)
             or palabra in {"buscar", "busca", "buscando", "quiero", "queria", "quería"}
         ):
+            continue
+        if palabra in _palabras_alias:
             continue
         if palabra not in titulos:
             faltan.append(palabra)
