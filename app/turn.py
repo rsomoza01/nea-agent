@@ -8020,8 +8020,7 @@ def _una_sola_negativa_en_prosa(texto: str) -> str:
             conservadas.append(frase)
         if conservadas:
             quedan.append(" ".join(conservadas))
-        elif ln.strip():
-            quedan.append(ln)
+        # si no quedó ninguna frase, la línea entera era la repetición: se va
     if not quitadas:
         return texto
     logger.info("respuesta: %d frase(s) repetían la negativa en prosa — se quitan", quitadas)
