@@ -298,6 +298,13 @@ _PALABRAS_FUNCIONALES = {
     "fabricante", "aclara", "aclarar", "aclare", "aclaro", "aclaran",
     "interesada", "interesado", "interesa", "interesante",
     "principio", "activo", "generico", "comercial",
+    # NOTA DE VOZ MAL TRANSCRITA. «Buenos días, una, un formación, tendrá estás pastillas, y,
+    # cuánto cuestan, caricel» se contestó «⚠️ No disponibles en el catálogo: FORMACION» y el
+    # medicamento real (CARICEL) ni se buscó (provider 36, 2026-12-18 11:32).
+    "formacion", "formación", "informacion", "información", "informe",
+    "tendra", "tendrá", "tendran", "tendrán", "tendre", "tendré",
+    "estas", "estás", "estos", "estas", "cuanto", "cuánto", "cuanta", "cuánta",
+    "cuesta", "cuestan", "costar", "costo", "cuesta", "precios", "pastilla", "pastillas",
     # PRISA Y MODO DE COTIZAR: no son el nombre de nada. «Estoy buscando este medicamento
     # con urgencia» dejaba 'urgencia' como término buscable (provider 36, 2026-12-12) y
     # «— tanto por separado como juntos —» producía «No disponibles: TANTO JUNTOS».
