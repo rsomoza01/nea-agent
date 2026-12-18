@@ -302,6 +302,10 @@ _PALABRAS_FUNCIONALES = {
     # cuánto cuestan, caricel» se contestó «⚠️ No disponibles en el catálogo: FORMACION» y el
     # medicamento real (CARICEL) ni se buscó (provider 36, 2026-12-18 11:32).
     "formacion", "formación", "informacion", "información", "informe",
+    # INSTRUCCIONES DEL MARCADOR DE MULTIMEDIA que se colaban al término:
+    # «⚠️ No tengo CLIENTE. ¿Me confirmas el nombre…?» (provider 36, 2026-12-18 12:27).
+    "cliente", "clienta", "lead", "adjunta", "adjunto", "consultalo", "consultelo",
+    "inventes", "disponibilidad", "buscar_medicamento", "catalogo", "imagen",
     "tendra", "tendrá", "tendran", "tendrán", "tendre", "tendré",
     "estas", "estás", "estos", "estas", "cuanto", "cuánto", "cuanta", "cuánta",
     "cuesta", "cuestan", "costar", "costo", "cuesta", "precios", "pastilla", "pastillas",

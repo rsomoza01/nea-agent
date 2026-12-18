@@ -9948,8 +9948,13 @@ def _menciona_producto(
 _RE_MARCADOR_AUDIO = re.compile(
     r"\[(?:Nota de voz|Audio) del lead[^\[]*", re.IGNORECASE | re.DOTALL
 )
+# Hasta el `]` QUE CIERRA EL MARCADOR. Antes se comía todo lo que viniera después:
+# «[El lead mandó una imagen …] Buenas tardes, precio por favor» perdía el mensaje del
+# cliente y solo quedaba el OCR (o, si el marcador era otro, quedaban sueltas las
+# instrucciones y el backstop las buscaba como fármacos: 'lead adjunta', 'consultalo
+# catalogo', 'inventes').
 _RE_MARCADOR_EL_LEAD = re.compile(
-    r"\[El lead [^\[]*", re.IGNORECASE | re.DOTALL
+    r"\[El lead [^\[\]]*\]", re.IGNORECASE | re.DOTALL
 )
 _RE_MARCADOR_DOCUMENTO = re.compile(
     r"\[Documento '[^']*'[^\[]*", re.IGNORECASE | re.DOTALL
