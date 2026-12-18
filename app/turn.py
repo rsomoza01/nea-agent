@@ -3752,21 +3752,7 @@ async def _tool_loop(
                                 )
                             ) <= 4
                         )
-                        _aviso_mudo = (
-                            f"⚠️ No tengo {_termino_mudo}."
-                            if _termino_mudo and _cliente_dijo_el_nombre
-                            else (
-                                f"⚠️ No tengo {_termino_mudo}. ¿Me confirmas el nombre del "
-                                "producto como aparece en la caja?"
-                                if _termino_mudo
-                                else (
-                                    "⚠️ No tengo ese producto."
-                                    if _cliente_dijo_el_nombre
-                                    else "⚠️ No encontré ese producto. ¿Me confirmas el nombre "
-                                    "como aparece en la caja?"
-                                )
-                            )
-                        )
+                        _aviso_mudo = _aviso_sin_el_producto(_termino_mudo, runtime)
                         logger.warning(
                             "receta: sin grupos y sin avisos — se responde que no está (%s)",
                             _termino_mudo or "sin término",
@@ -7949,6 +7935,39 @@ def _solo_los_grupos_pedidos(texto: str, runtime: Any) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(salida)).strip()
 
 
+def _cliente_ya_dijo_el_nombre(runtime: Any) -> bool:
+    """¿El mensaje del cliente de este turno es SOLO el nombre del producto?
+
+    «Blood Good» a secas: pedirle otra vez «¿me confirmas el nombre como aparece en la caja?»
+    es un bucle (provider 36, 2026-12-18 14:56).
+    """
+    cliente = str(getattr(runtime, "texto_cliente", "") or "").strip()
+    if not cliente:
+        return False
+    return len(re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{2,}", cliente)) <= 4
+
+
+def _aviso_sin_el_producto(termino: str, runtime: Any, *, pedir_nombre: bool = True) -> str:
+    """El «no lo tengo» con o sin la petición de confirmar el nombre.
+
+    Sin el nombre a la vista, pedirlo ayuda; si el cliente ACABA de escribirlo, repetirlo es
+    no haberlo leído.
+    """
+    termino = (termino or "").strip()
+    if not termino:
+        return (
+            "⚠️ No tengo ese producto."
+            if _cliente_ya_dijo_el_nombre(runtime)
+            else "⚠️ No encontré ese producto. ¿Me confirmas el nombre como aparece en la caja?"
+        )
+    if pedir_nombre and not _cliente_ya_dijo_el_nombre(runtime):
+        return (
+            f"⚠️ No tengo {termino}. ¿Me confirmas el nombre del producto como aparece en la "
+            "caja?"
+        )
+    return f"⚠️ No tengo {termino}."
+
+
 def _sin_promesa_sin_lista(texto: str) -> str:
     """Si anuncia una lista y no hay lista, el anuncio se va.
 
@@ -8248,11 +8267,7 @@ def _solo_lo_del_turno(texto: str, runtime: Any) -> str:
             str(getattr(runtime, "last_products_term", "") or "").strip()
             or str(getattr(runtime, "last_term", "") or "").strip()
         ).upper()
-        aviso = (
-            f"⚠️ No tengo {termino}. ¿Me confirmas el nombre del producto como aparece en la "
-            "caja?" if termino else
-            "⚠️ No encontré ese producto. ¿Me confirmas el nombre como aparece en la caja?"
-        )
+        aviso = _aviso_sin_el_producto(termino, runtime)
         prosa = [
             ln for i, ln in enumerate(lineas)
             if not re.match(r"^\s*💊\s*\d+\.", ln) and not re.match(r"^\s*\$", ln)
