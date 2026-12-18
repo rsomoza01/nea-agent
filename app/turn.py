@@ -2022,6 +2022,14 @@ async def _faltan_medicamentos_anunciados(
         if len(lista) >= 2:
             anunciados = lista
             break
+    # UNA CANTIDAD NO ES UN MEDICAMENTO PENDIENTE. «me pediste clonazepam 2 mg, x20»
+    # (provider 36, 2026-12-18 08:28): el «x20» venía del detector por dosis y no es nada
+    # que buscar.
+    anunciados = [
+        a for a in anunciados
+        if not re.fullmatch(r"[x\s]*\d+(?:\s*(?:mg|ml|gr?|mcg|ui|%|cc))?", a.strip(), re.I)
+        and len(re.sub(r"[^a-záéíóúñ]", "", a.lower())) >= 4
+    ]
     if len(anunciados) < 2:
         return []
     # `CartItem` es un dataclass, no un dict

@@ -5327,8 +5327,16 @@ class ToolRuntime:
             # prefijo 'card' NO trae CARVEDILOL; hace falta bajar hasta 'car'.
             nucleo_typo = nombre.strip().lower().split()[-1] if nombre.strip() else ""
             prefijo_typo = " ".join(nombre.strip().split()[:-1])
+            # PRESUPUESTO PROPIO para esta pasada. La búsqueda directa se comía los 6 s y el
+            # sondeo se cortaba antes de empezar: 'ALPRAN' (la marca que el cliente lee en la
+            # caja) no llegaba a ALPRAM aunque el catálogo lo tiene, y la respuesta era «No
+            # tengo ALPRAN» (provider 36, 2026-12-18 13:35). El sondeo de prefijos son 2-3
+            # llamadas: vale la pena el margen.
             tokens_cat = await _tokens_catalogo_por_prefijos(
-                self._ctx.crm, self._provider_id, nucleo_typo, self.deadline_medicamento
+                self._ctx.crm,
+                self._provider_id,
+                nucleo_typo,
+                time.monotonic() + 3.0,
             )
             token_ok, ratio_t, margen_t = _mejor_token_catalogo(nucleo_typo, tokens_cat)
             if (
