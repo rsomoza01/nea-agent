@@ -57,3 +57,16 @@ def test_sin_aviso_no_se_toca():
 
     texto = "Las tiras reactivas tampoco aparecen en el catálogo. ¿Le parece si lo anoto?"
     assert _una_sola_negativa_en_prosa(texto) == texto
+
+
+def test_otras_formas_de_anunciar_una_lista():
+    from app.turn import _sin_promesa_sin_lista
+
+    for anuncio in (
+        "Aquí está lo que tenemos en glucómetros:",
+        "Lo que manejamos para el dolor:",
+        "Tenemos estas opciones:",
+    ):
+        salida = _sin_promesa_sin_lista(f"{anuncio}\n\n⚠️ No tengo GLUCOMETRO.")
+        assert anuncio not in salida, (anuncio, salida)
+        assert "No tengo GLUCOMETRO" in salida, salida

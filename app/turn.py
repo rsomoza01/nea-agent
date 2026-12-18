@@ -8035,8 +8035,11 @@ def _sin_promesa_sin_lista(texto: str) -> str:
         return texto
     lineas = texto.splitlines()
     promesa = re.compile(
-        r"esto es lo que (?:manejo|tengo|hay)|te muestro|aqu[ií] tienes|"
-        r"estas (?:son las )?opciones|opciones 👇|👇",
+        r"esto es lo que (?:manejo|tengo|hay)|"
+        r"aqu[ií] (?:est[aá]|est[aá]n|tienes) (?:lo que |lo |las |los )?|"
+        r"lo que (?:tenemos|manejamos|hay)|"
+        r"tenemos (?:estas|estos|las|los)|"
+        r"te muestro|estas (?:son las )?opciones|opciones 👇|👇",
         re.IGNORECASE,
     )
     quedan = [ln for ln in lineas if not promesa.search(ln)]
