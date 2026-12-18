@@ -7911,19 +7911,28 @@ def _sin_duda_despues_de_agregar(texto: str) -> str:
         return texto
     if not re.search(r"Agregado al (?:carrito|pedido)", texto, re.IGNORECASE):
         return texto
-    frases = re.split(r"(?<=[.!?])\s+", texto)
+    # POR LÍNEAS, no por frases: la duda viene pegada al «✅ Agregado al carrito» en la misma
+    # frase y cortar por puntos se llevaría también el encabezado del pedido.
     dudosas = re.compile(
         r"no tengo informaci[oó]n|no quiero darte|datos incorrectos|"
         r"¿lo buscamos|puedo buscarlo|no estoy seguro|no puedo confirmar|"
         r"composici[oó]n o equivalencia",
         re.IGNORECASE,
     )
-    quedan = [f for f in frases if not dudosas.search(f)]
-    if len(quedan) == len(frases):
+    lineas = texto.splitlines()
+    quedan: list[str] = []
+    quitadas = 0
+    for ln in lineas:
+        if dudosas.search(ln):
+            quitadas += 1
+            continue
+        quedan.append(ln)
+    if not quitadas:
         return texto
-    logger.info("respuesta: %d frase(s) de duda después de agregar al carrito — se quitan", len(frases) - len(quedan))
-    limpio = " ".join(quedan).strip()
-    return re.sub(r"\n{3,}", "\n\n", limpio)
+    logger.info(
+        "respuesta: %d línea(s) de duda después de agregar al carrito — se quitan", quitadas
+    )
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
 
 
 def _cierre_al_final(texto: str) -> str:
