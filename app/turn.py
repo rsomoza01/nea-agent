@@ -9954,7 +9954,7 @@ _RE_MARCADOR_AUDIO = re.compile(
 # instrucciones y el backstop las buscaba como fármacos: 'lead adjunta', 'consultalo
 # catalogo', 'inventes').
 _RE_MARCADOR_EL_LEAD = re.compile(
-    r"\[El lead [^\[\]]*\]", re.IGNORECASE | re.DOTALL
+    r"\[El lead .*?\](?=\s|$)", re.IGNORECASE | re.DOTALL
 )
 _RE_MARCADOR_DOCUMENTO = re.compile(
     r"\[Documento '[^']*'[^\[]*", re.IGNORECASE | re.DOTALL
