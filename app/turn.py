@@ -13619,6 +13619,46 @@ def _formatear_receta(
     """
     if not grupos:
         return ""
+    # DOS NOMBRES, EL MISMO PRODUCTO → UN SOLO ENCABEZADO CON LOS DOS NOMBRES.
+    #
+    # Caso real (provider 36, 2026-12-18 09:12): el cliente pidió
+    #     Tansudex Plus
+    #     Dutasterida - Tamsulosina
+    # y la respuesta trajo solo «TANSUDEX PLUS»: el segundo renglón desapareció porque sus
+    # productos eran los mismos y se descartaba en silencio. El cliente tiene que ver que se
+    # le contestó a los dos.
+    _grupos_prev: list[tuple[str, list[dict[str, Any]], str]] = []
+    for _g in grupos:
+        _titulo_g = _g[0]
+        _prods_g = list(_g[1] or [])
+        _nombre_g = _g[2] if len(_g) > 2 else _titulo_g
+        _claves_g = frozenset(_clave_producto(p) for p in _prods_g)
+        if _claves_g:
+            for _i, (_t_prev, _p_prev, _n_prev) in enumerate(_grupos_prev):
+                if frozenset(_clave_producto(p) for p in _p_prev) == _claves_g:
+                    _nuevo_titulo = _t_prev
+                    _ya = [x.upper() for x in _t_prev.split(" · ")]
+                    for _nombre in dict.fromkeys(
+                        [str(_titulo_g or "").strip(), str(_nombre_g or "").strip()]
+                    ):
+                        if _nombre and _nombre.upper() not in _ya:
+                            _nuevo_titulo = f"{_nuevo_titulo} · {_nombre.upper()}"
+                            _ya.append(_nombre.upper())
+                    if _nuevo_titulo != _t_prev:
+                        logger.info(
+                            "receta: '%s' es el mismo producto de '%s' — un solo grupo con los "
+                            "dos nombres", _nombre_g, _t_prev,
+                        )
+                        _grupos_prev[_i] = (_nuevo_titulo, _p_prev, _n_prev)
+                        _nombre_g = None
+                    break
+            else:
+                _grupos_prev.append((_titulo_g, _prods_g, _nombre_g))
+            if _nombre_g is None:
+                continue
+        else:
+            _grupos_prev.append((_titulo_g, _prods_g, _nombre_g))
+    grupos = _grupos_prev  # type: ignore[assignment]
     lineas: list[str] = []
     if no_disponibles:
         nombres = ", ".join(m.upper() for m in no_disponibles)
