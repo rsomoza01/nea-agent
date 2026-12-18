@@ -3730,6 +3730,27 @@ async def _tool_loop(
                             ),
                         )
                         return None
+                    if not grupos and not ya_mostrados and not no_disponibles and not sin_consultar:
+                        # NI UN GRUPO, NI UN AVISO: el turno se quedaba MUDO. Pasó con
+                        # «…cuánto cuestan, caricel» (provider 36, 2026-12-18 11:32): el
+                        # término real no está en el catálogo y el cliente no recibió nada.
+                        # Un humano dice que no lo tiene y pide el nombre de la caja.
+                        _termino_mudo = ", ".join(
+                            str(t).upper() for t in (medicamentos or []) if str(t).strip()
+                        )
+                        _aviso_mudo = (
+                            f"⚠️ No tengo {_termino_mudo}. ¿Me confirmas el nombre del producto "
+                            "como aparece en la caja?"
+                            if _termino_mudo
+                            else "⚠️ No encontré ese producto. ¿Me confirmas el nombre como "
+                            "aparece en la caja?"
+                        )
+                        logger.warning(
+                            "receta: sin grupos y sin avisos — se responde que no está (%s)",
+                            _termino_mudo or "sin término",
+                        )
+                        await _send(ctx, runtime._conv.id, runtime._crm_conv_id, _aviso_mudo)
+                        return None
                     if grupos:
                         # Guardar la lista GLOBAL de opciones (en el MISMO orden
                         # que ve el cliente: medicamento por medicamento, cada

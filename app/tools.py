@@ -5349,7 +5349,12 @@ class ToolRuntime:
             if (
                 token_ok
                 and ratio_t >= _UMBRAL_TYPO_CATALOGO
-                and margen_t > 0.0
+                # UN RATIO BAJO NO ES UN TYPO, ES OTRO MEDICAMENTO. 'caricel' se «recuperó»
+                # como 'carbatil' (ratio 0.667, margen 0.042) y al cliente se le habló de una
+                # carbamazepina que no pidió (provider 36, 2026-12-18 16:44). Con el margen
+                # se exige que el candidato GANHE con claridad al siguiente.
+                and (ratio_t >= 0.78 or margen_t >= 0.12)
+                and margen_t >= 0.05
                 and _correccion_por_largo_plausible(nucleo_typo, token_ok)
                 # F14 — TERCERA puerta de corrección (typos largos). El ratio del
                 # catálogo no basta: 'vivacina' → 'vitamina' puntúa 0.75 y colaba las
