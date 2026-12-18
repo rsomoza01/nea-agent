@@ -2384,7 +2384,10 @@ async def _tool_loop(
             _opciones_vivas = [
                 p for p in (getattr(runtime, "opciones_previas_turno", None) or [])
             ]
-            if _opciones_vivas and getattr(runtime, "opciones_frescas", False):
+            # Basta con que haya opciones vivas: si estaban caducadas, `conv.last_options` ya
+            # viene vacío por el TTL. Exigir además `opciones_frescas` dejaba el saludo
+            # genérico cuando `last_options_at` no estaba persistido.
+            if _opciones_vivas:
                 logger.info(
                     "saludo suelto: hay %d opción(es) recién mostradas — se retoman",
                     len(_opciones_vivas),
