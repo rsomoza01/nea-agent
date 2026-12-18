@@ -1689,8 +1689,10 @@ async def run_turn(
         clean = _sin_encabezado_huerfano(clean)
         # Y sin ninguna opción, «escribe LISTO / quiero 2 cajas de la opción 3» sobra.
         clean = _sin_cierre_sin_lista(clean)
-        # Si ya se agregó al carrito, nada de dudas sobre el producto.
+        # Si ya se agregó al carrito, nada de dudas sobre el producto…
         clean = _sin_duda_despues_de_agregar(clean)
+        # …ni la lista que ya no viene al caso: manda el pedido.
+        clean = _solo_el_pedido_despues_de_agregar(clean)
         # Nada puede ir DESPUÉS del cierre: el mensaje se leía como dos respuestas pegadas.
         clean = _cierre_al_final(clean)
         # «Lo tengo en: …» sin lista que lo respalde no le sirve al cliente: si no hay
@@ -7894,6 +7896,50 @@ def _solo_los_grupos_pedidos(texto: str, runtime: Any) -> str:
             n += 1
             salida[j] = re.sub(r"💊\s*\d+\.", f"💊 {n}.", linea, count=1)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(salida)).strip()
+
+
+def _solo_el_pedido_despues_de_agregar(texto: str) -> str:
+    """Cuando YA se agregó, no se vuelve a pegar la lista: se muestra el pedido.
+
+    Visto en producción (provider 36, 2026-12-18 08:28): tras «1 caja de la opción 3» la
+    respuesta traía el ✅ con el pedido, y ADEMÁS la lista de CLONAZEPAM con su cierre de
+    carrito. Dos respuestas en una: la lista no viene a cuento cuando la elección ya se hizo.
+    """
+    if not texto:
+        return texto
+    if not re.search(r"Agregado al (?:carrito|pedido)", texto, re.IGNORECASE):
+        return texto
+    if not re.search(r"En el pedido", texto) or "💊" not in texto:
+        return texto
+    lineas = texto.splitlines()
+    corte = next((i for i, ln in enumerate(lineas) if "En el pedido" in ln), None)
+    if corte is None:
+        return texto
+    cabeza = lineas[:corte]
+    cola = lineas[corte:]
+    fuera = 0
+    limpio: list[str] = []
+    for ln in cabeza:
+        if (
+            _RE_LINEA_PRODUCTO.match(ln)
+            or ln.strip().startswith("$")
+            or "Para agregar al carrito" in ln
+            or "Ejemplo:" in ln
+            or "Otro medicamento" in ln
+            or "escribe LISTO" in ln
+            or re.match(r"^\s*\(\+\d+", ln)
+        ):
+            fuera += 1
+            continue
+        limpio.append(ln)
+    if not fuera:
+        return texto
+    logger.info(
+        "respuesta: se agregó al pedido — se quitan %d línea(s) de la lista que ya no viene al "
+        "caso", fuera,
+    )
+    cuerpo = _sin_encabezado_huerfano(re.sub(r"\n{3,}", "\n\n", "\n".join(limpio)).strip())
+    return (cuerpo + "\n\n" + "\n".join(cola)).strip() if cuerpo else "\n".join(cola).strip()
 
 
 def _sin_duda_despues_de_agregar(texto: str) -> str:

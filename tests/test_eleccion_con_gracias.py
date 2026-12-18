@@ -52,3 +52,35 @@ def test_sin_agregado_no_se_toca():
 
     texto = "No tengo información de ese producto. ¿Lo buscamos?"
     assert _sin_duda_despues_de_agregar(texto) == texto
+
+
+def test_despues_de_agregar_no_se_repite_la_lista():
+    from app.turn import _solo_el_pedido_despues_de_agregar
+
+    texto = """✅ Agregado al carrito: ALPRAM TAB 2 MG X 30 ×1
+
+CLONAZEPAM 2 MG
+💊 1. CLONAZEPAM TAB 2 MG X 30TAB VALMORCA
+   $9,36  |  Bs 8.805,61
+
+👉 Para agregar al carrito: quiero X cajas de la opción Z
+   Ejemplo: quiero 2 cajas de la opción 3
+🛒 ¿Otro medicamento? Escríbeme el nombre y lo busco.
+✅ Cuando termines, escribe LISTO y te muestro el resumen de tu pedido.
+
+🛒 *En el pedido:*
+• 1× ALPRAM TAB 2 MG X 30 — $10,50
+
+*Total:* $10,50"""
+    salida = _solo_el_pedido_despues_de_agregar(texto)
+    assert "CLONAZEPAM TAB" not in salida, salida
+    assert "Para agregar al carrito" not in salida, salida
+    assert "Agregado al carrito" in salida, salida
+    assert "En el pedido" in salida and "ALPRAM TAB 2 MG" in salida, salida
+
+
+def test_sin_pedido_no_se_toca():
+    from app.turn import _solo_el_pedido_despues_de_agregar
+
+    texto = "CLONAZEPAM\n💊 1. CLONAZEPAM TAB 2 MG\n   $9,36"
+    assert _solo_el_pedido_despues_de_agregar(texto) == texto
