@@ -1689,6 +1689,8 @@ async def run_turn(
         clean = _sin_encabezado_huerfano(clean)
         # Y sin ninguna opción, «escribe LISTO / quiero 2 cajas de la opción 3» sobra.
         clean = _sin_cierre_sin_lista(clean)
+        # Anunciar una lista que no viene es contradecirse en dos líneas.
+        clean = _sin_promesa_sin_lista(clean)
         # Si ya se agregó al carrito, nada de dudas sobre el producto…
         clean = _sin_duda_despues_de_agregar(clean)
         # …ni la lista que ya no viene al caso: manda el pedido.
@@ -3738,12 +3740,32 @@ async def _tool_loop(
                         _termino_mudo = ", ".join(
                             str(t).upper() for t in (medicamentos or []) if str(t).strip()
                         )
+                        # Si el cliente YA escribió solo el nombre del producto («Blood Good»),
+                        # volver a pedirle «¿me confirmas el nombre como aparece en la caja?» es
+                        # un bucle: se le dice, sin más, que no está.
+                        _cliente_dijo_el_nombre = bool(
+                            (str(getattr(runtime, "texto_cliente", "") or "").strip())
+                            and len(
+                                re.findall(
+                                    r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{2,}",
+                                    str(getattr(runtime, "texto_cliente", "") or ""),
+                                )
+                            ) <= 4
+                        )
                         _aviso_mudo = (
-                            f"⚠️ No tengo {_termino_mudo}. ¿Me confirmas el nombre del producto "
-                            "como aparece en la caja?"
-                            if _termino_mudo
-                            else "⚠️ No encontré ese producto. ¿Me confirmas el nombre como "
-                            "aparece en la caja?"
+                            f"⚠️ No tengo {_termino_mudo}."
+                            if _termino_mudo and _cliente_dijo_el_nombre
+                            else (
+                                f"⚠️ No tengo {_termino_mudo}. ¿Me confirmas el nombre del "
+                                "producto como aparece en la caja?"
+                                if _termino_mudo
+                                else (
+                                    "⚠️ No tengo ese producto."
+                                    if _cliente_dijo_el_nombre
+                                    else "⚠️ No encontré ese producto. ¿Me confirmas el nombre "
+                                    "como aparece en la caja?"
+                                )
+                            )
                         )
                         logger.warning(
                             "receta: sin grupos y sin avisos — se responde que no está (%s)",
@@ -7925,6 +7947,35 @@ def _solo_los_grupos_pedidos(texto: str, runtime: Any) -> str:
             n += 1
             salida[j] = re.sub(r"💊\s*\d+\.", f"💊 {n}.", linea, count=1)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(salida)).strip()
+
+
+def _sin_promesa_sin_lista(texto: str) -> str:
+    """Si anuncia una lista y no hay lista, el anuncio se va.
+
+    Visto en producción (provider 36, 2026-12-18 14:55):
+
+        En glucómetro esto es lo que manejo (lancetas y kit de repuesto):
+        ⚠️ No tengo GLUCOMETRO. ¿Me confirmas el nombre del producto como aparece en la caja?
+
+    Promete una lista y en la línea siguiente dice que no tiene: al cliente se le queda la
+    sensación de que el agente se contradice.
+    """
+    if not texto or "💊" in texto:
+        return texto
+    lineas = texto.splitlines()
+    promesa = re.compile(
+        r"esto es lo que (?:manejo|tengo|hay)|te muestro|aqu[ií] tienes|"
+        r"estas (?:son las )?opciones|opciones 👇|👇",
+        re.IGNORECASE,
+    )
+    quedan = [ln for ln in lineas if not promesa.search(ln)]
+    if len(quedan) == len(lineas):
+        return texto
+    logger.info(
+        "respuesta: %d línea(s) anunciaban una lista que no vino — se quitan",
+        len(lineas) - len(quedan),
+    )
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
 
 
 def _solo_el_pedido_despues_de_agregar(texto: str) -> str:

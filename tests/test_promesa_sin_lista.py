@@ -1,0 +1,39 @@
+"""No se anuncia una lista que no viene, ni se vuelve a pedir el nombre que el cliente acaba de dar.
+
+provider 36, 2026-12-18 14:55:
+
+    cliente: Glucómetro por favor precio
+    agente : En glucómetro esto es lo que manejo (lancetas y kit de repuesto):
+             ⚠️ No tengo GLUCOMETRO. ¿Me confirmas el nombre del producto…?
+
+    cliente: Blood Good
+    agente : ⚠️ No tengo BLOOD GOOD. ¿Me confirmas el nombre del producto como aparece en la caja?
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.turn import _sin_promesa_sin_lista  # noqa: E402
+
+
+def test_el_anuncio_de_una_lista_que_no_viene_se_va():
+    texto = (
+        "En glucómetro esto es lo que manejo (lancetas y kit de repuesto):\n\n"
+        "⚠️ No tengo GLUCOMETRO. ¿Me confirmas el nombre del producto como aparece en la caja?"
+    )
+    salida = _sin_promesa_sin_lista(texto)
+    assert "esto es lo que manejo" not in salida, salida
+    assert "No tengo GLUCOMETRO" in salida, salida
+
+
+def test_con_lista_no_se_toca():
+    texto = "Estas son las opciones 👇\n\nGLUCOMETRO\n💊 1. GLUCOMETRO X 1\n   $20,00"
+    assert _sin_promesa_sin_lista(texto) == texto
+
+
+def test_sin_promesa_no_se_toca():
+    texto = "⚠️ No tengo BLOOD GOOD."
+    assert _sin_promesa_sin_lista(texto) == texto
