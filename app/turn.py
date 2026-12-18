@@ -7995,25 +7995,33 @@ def _una_sola_negativa_en_prosa(texto: str) -> str:
         negadas |= {w for w in _palabras_de(a) if len(w) >= 5}
     if not negadas:
         return texto
+    # El clítico va aparte: «tampoco LAS tengo» no casaba con el patrón anterior.
     repite = re.compile(
-        r"tampoco (?:aparece|aparecen|est[aá]|est[aá]n|lo tengo|la tengo)|"
-        r"no (?:aparece|aparecen|est[aá] en el cat[aá]logo)|"
-        r"no lo (?:tengo|manejo)|no la (?:tengo|manejo)",
+        r"tampoco (?:(?:lo|la|los|las|le|les)\s+)?"
+        r"(?:tengo|tiene|tenemos|aparece|aparecen|est[aá]|est[aá]n|hay|manejo|manejamos)|"
+        r"no (?:(?:lo|la|los|las)\s+)?(?:tengo|tenemos|aparece|aparecen|manejo)|"
+        r"no (?:est[aá]|est[aá]n) en el cat[aá]logo",
         re.IGNORECASE,
     )
     quedan: list[str] = []
     quitadas = 0
     for ln in lineas:
-        if (
-            ln.strip()
-            and not _RE_AVISO_FALTA.match(ln.strip())
-            and "No tengo" not in ln
-            and repite.search(ln)
-            and (negadas & {w for w in _palabras_de(ln) if len(w) >= 5})
-        ):
-            quitadas += 1
+        if not ln.strip() or _RE_AVISO_FALTA.match(ln.strip()) or "No tengo" in ln:
+            quedan.append(ln)
             continue
-        quedan.append(ln)
+        # POR ORACIONES dentro de la línea: la oferta («le dejo el encargo al equipo») viene
+        # pegada a la repetición y hay que conservarla.
+        frases = re.split(r"(?<=[.!?])\s+", ln)
+        conservadas = []
+        for frase in frases:
+            if repite.search(frase) and (negadas & {w for w in _palabras_de(frase) if len(w) >= 5}):
+                quitadas += 1
+                continue
+            conservadas.append(frase)
+        if conservadas:
+            quedan.append(" ".join(conservadas))
+        elif ln.strip():
+            quedan.append(ln)
     if not quitadas:
         return texto
     logger.info("respuesta: %d frase(s) repetían la negativa en prosa — se quitan", quitadas)
