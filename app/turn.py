@@ -1689,6 +1689,8 @@ async def run_turn(
         clean = _sin_encabezado_huerfano(clean)
         # Y sin ninguna opción, «escribe LISTO / quiero 2 cajas de la opción 3» sobra.
         clean = _sin_cierre_sin_lista(clean)
+        # Si ya se agregó al carrito, nada de dudas sobre el producto.
+        clean = _sin_duda_despues_de_agregar(clean)
         # Nada puede ir DESPUÉS del cierre: el mensaje se leía como dos respuestas pegadas.
         clean = _cierre_al_final(clean)
         # «Lo tengo en: …» sin lista que lo respalde no le sirve al cliente: si no hay
@@ -7892,6 +7894,36 @@ def _solo_los_grupos_pedidos(texto: str, runtime: Any) -> str:
             n += 1
             salida[j] = re.sub(r"💊\s*\d+\.", f"💊 {n}.", linea, count=1)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(salida)).strip()
+
+
+def _sin_duda_despues_de_agregar(texto: str) -> str:
+    """Si YA se agregó al carrito, no se duda del producto ni se ofrece buscarlo.
+
+    Visto en producción (provider 36, 2026-12-18 08:28) al elegir «1 caja de la opción 3»:
+
+        ✅ Agregado al carrito: ALPRAM TAB 2 MG X 30 ×1
+        No tengo información confirmada sobre la composición o equivalencia genérica de ese
+        medicamento… Puedo buscarlo en el catálogo para darte las opciones reales. ¿Lo buscamos?
+
+    El pedido ya está hecho: esa duda solo asusta al cliente.
+    """
+    if not texto:
+        return texto
+    if not re.search(r"Agregado al (?:carrito|pedido)", texto, re.IGNORECASE):
+        return texto
+    frases = re.split(r"(?<=[.!?])\s+", texto)
+    dudosas = re.compile(
+        r"no tengo informaci[oó]n|no quiero darte|datos incorrectos|"
+        r"¿lo buscamos|puedo buscarlo|no estoy seguro|no puedo confirmar|"
+        r"composici[oó]n o equivalencia",
+        re.IGNORECASE,
+    )
+    quedan = [f for f in frases if not dudosas.search(f)]
+    if len(quedan) == len(frases):
+        return texto
+    logger.info("respuesta: %d frase(s) de duda después de agregar al carrito — se quitan", len(frases) - len(quedan))
+    limpio = " ".join(quedan).strip()
+    return re.sub(r"\n{3,}", "\n\n", limpio)
 
 
 def _cierre_al_final(texto: str) -> str:

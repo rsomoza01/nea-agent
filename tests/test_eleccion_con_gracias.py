@@ -29,3 +29,26 @@ def test_la_frase_del_envase_no_llega_al_termino():
 
 def test_creo_haber_leido_no_es_parte_del_nombre():
     assert _limpiar_termino_medicamento("creo haber clonazepam 2 mg x20") == "clonazepam 2 mg x20"
+
+
+def test_despues_de_agregar_no_se_duda_del_producto():
+    from app.turn import _sin_duda_despues_de_agregar
+
+    texto = (
+        "✅ Agregado al carrito: ALPRAM TAB 2 MG X 30 ×1\n\n"
+        "No tengo información confirmada sobre la composición o equivalencia genérica de ese "
+        "medicamento en este momento y no quiero darte datos incorrectos. Puedo buscarlo en el "
+        "catálogo para darte las opciones reales. ¿Lo buscamos?\n\n"
+        "🛒 *En el pedido:*\n• 1× ALPRAM TAB 2 MG X 30 — $10,50"
+    )
+    salida = _sin_duda_despues_de_agregar(texto)
+    assert "¿Lo buscamos?" not in salida, salida
+    assert "No tengo información" not in salida, salida
+    assert "Agregado al carrito" in salida and "En el pedido" in salida, salida
+
+
+def test_sin_agregado_no_se_toca():
+    from app.turn import _sin_duda_despues_de_agregar
+
+    texto = "No tengo información de ese producto. ¿Lo buscamos?"
+    assert _sin_duda_despues_de_agregar(texto) == texto
