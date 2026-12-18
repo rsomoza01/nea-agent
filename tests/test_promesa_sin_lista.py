@@ -37,3 +37,23 @@ def test_con_lista_no_se_toca():
 def test_sin_promesa_no_se_toca():
     texto = "⚠️ No tengo BLOOD GOOD."
     assert _sin_promesa_sin_lista(texto) == texto
+
+
+def test_la_negativa_no_se_repite_en_prosa():
+    from app.turn import _una_sola_negativa_en_prosa
+
+    texto = (
+        "⚠️ No tengo TIRAS REACTIVAS.\n\n"
+        "Qué lástima, las tiras reactivas tampoco aparecen en el catálogo que manejo ahora.\n\n"
+        "Puedo dejarle el encargo al equipo. ¿Le parece?"
+    )
+    salida = _una_sola_negativa_en_prosa(texto)
+    assert salida.lower().count("tiras reactivas") == 1, salida
+    assert "Puedo dejarle el encargo" in salida, salida
+
+
+def test_sin_aviso_no_se_toca():
+    from app.turn import _una_sola_negativa_en_prosa
+
+    texto = "Las tiras reactivas tampoco aparecen en el catálogo. ¿Le parece si lo anoto?"
+    assert _una_sola_negativa_en_prosa(texto) == texto

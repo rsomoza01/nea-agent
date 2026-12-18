@@ -1689,6 +1689,8 @@ async def run_turn(
         clean = _sin_encabezado_huerfano(clean)
         # Y sin ninguna opción, «escribe LISTO / quiero 2 cajas de la opción 3» sobra.
         clean = _sin_cierre_sin_lista(clean)
+        # La misma negativa no se dice dos veces (aviso + prosa).
+        clean = _una_sola_negativa_en_prosa(clean)
         # Anunciar una lista que no viene es contradecirse en dos líneas.
         clean = _sin_promesa_sin_lista(clean)
         # Si ya se agregó al carrito, nada de dudas sobre el producto…
@@ -7966,6 +7968,56 @@ def _aviso_sin_el_producto(termino: str, runtime: Any, *, pedir_nombre: bool = T
             "caja?"
         )
     return f"⚠️ No tengo {termino}."
+
+
+def _una_sola_negativa_en_prosa(texto: str) -> str:
+    """Si ya hay un «⚠️ No tengo X», la prosa no lo repite con otras palabras.
+
+    Visto en producción (provider 36, 2026-12-18 14:57):
+
+        ⚠️ No tengo TIRAS REACTIVAS.
+        Qué lástima, las tiras reactivas tampoco aparecen en el catálogo que manejo ahora.
+
+    Dos negativas seguidas de lo mismo. Se quita la frase de prosa y se queda el aviso.
+    """
+    if not texto or "⚠️" not in texto:
+        return texto
+    lineas = texto.splitlines()
+    avisos = [
+        ln for ln in lineas
+        if _RE_AVISO_FALTA.match(ln.strip()) or "No tengo" in ln
+    ]
+    if not avisos:
+        return texto
+    # Palabras del aviso: lo que ya se negó.
+    negadas: set[str] = set()
+    for a in avisos:
+        negadas |= {w for w in _palabras_de(a) if len(w) >= 5}
+    if not negadas:
+        return texto
+    repite = re.compile(
+        r"tampoco (?:aparece|aparecen|est[aá]|est[aá]n|lo tengo|la tengo)|"
+        r"no (?:aparece|aparecen|est[aá] en el cat[aá]logo)|"
+        r"no lo (?:tengo|manejo)|no la (?:tengo|manejo)",
+        re.IGNORECASE,
+    )
+    quedan: list[str] = []
+    quitadas = 0
+    for ln in lineas:
+        if (
+            ln.strip()
+            and not _RE_AVISO_FALTA.match(ln.strip())
+            and "No tengo" not in ln
+            and repite.search(ln)
+            and (negadas & {w for w in _palabras_de(ln) if len(w) >= 5})
+        ):
+            quitadas += 1
+            continue
+        quedan.append(ln)
+    if not quitadas:
+        return texto
+    logger.info("respuesta: %d frase(s) repetían la negativa en prosa — se quitan", quitadas)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
 
 
 def _sin_promesa_sin_lista(texto: str) -> str:
