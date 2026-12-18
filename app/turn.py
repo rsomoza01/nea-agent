@@ -2412,9 +2412,24 @@ async def _tool_loop(
     # 09:56): tras "Gracias 🙌🏻" el agente volvió a mandar la lista de GULAPER entera.
     # NO aplica a "LISTO" (ese sí abre el resumen del carrito) ni con pedido a medias.
     _cierre_texto = _texto_cliente_sin_marcadores(user_text) or ""
+    # UN «GRACIAS» CON UNA ELECCIÓN NO ES UN CIERRE. Caso real (provider 36,
+    # 2026-12-18 08:28): «Estoy interesada en 1 caja de la opción 3. Gracias.» → el agente
+    # contestó «¡Con gusto! 🙌 Si necesitas algo más, aquí estoy.» y la opción 3 NUNCA se
+    # agregó al carrito. La elección manda sobre la cortesía.
+    _trae_eleccion = bool(
+        re.search(r"\bopci[oó]n\s*\d", _normalizar_tildes(_cierre_texto), re.IGNORECASE)
+        or re.search(
+            r"\b(?:interesad[oa]|me\s+interesa|me\s+llevo|llevo|quiero|necesito|"
+            r"agrega\w*|a[ñn][aá]deme|dame|deme)\b",
+            _normalizar_tildes(_cierre_texto),
+            re.IGNORECASE,
+        )
+        and re.search(r"\bcajas?\b|\bunidad(?:es)?\b", _cierre_texto, re.IGNORECASE)
+    )
     if (
         farmacia
         and carrito_vacio_ahora
+        and not _trae_eleccion
         and _lead_esta_cerrando(_cierre_texto)
         # «buenas tardes» y «buen día» son SALUDOS, no despedidas: `_lead_esta_cerrando`
         # los cuenta como cierre y el cliente que saluda recibía «¡Con gusto! 🙌 Si

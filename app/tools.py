@@ -288,6 +288,16 @@ PRISA_MODO = {
 }
 
 _PALABRAS_FUNCIONALES = {
+    # LA FRASE CON LA QUE EL CLIENTE HABLA DEL ENVASE Y DEL LABORATORIO no es el nombre del
+    # medicamento: «…EN LA CAJA DICE ALPRAN QUE ES EL NOMBRE QUE LE PONE EL LABORATORIO»
+    # terminaba cotizando «⚠️ No disponibles en el catálogo: PONE LABORATORIO» y, en el turno
+    # anterior, «creo haber leído …» se buscaba como «creo haber clonazepam» (provider 36,
+    # 2026-12-18 08:20-08:24).
+    "creo", "creemos", "haber", "leido", "leído", "lei", "leí", "dice", "dicen",
+    "pone", "ponen", "nombre", "nombres", "caja", "cajas", "laboratorio", "labs",
+    "fabricante", "aclara", "aclarar", "aclare", "aclaro", "aclaran",
+    "interesada", "interesado", "interesa", "interesante",
+    "principio", "activo", "generico", "comercial",
     # PRISA Y MODO DE COTIZAR: no son el nombre de nada. «Estoy buscando este medicamento
     # con urgencia» dejaba 'urgencia' como término buscable (provider 36, 2026-12-12) y
     # «— tanto por separado como juntos —» producía «No disponibles: TANTO JUNTOS».
@@ -572,6 +582,11 @@ _MULETILLAS_CONVERSACION = {
     "busco", "busca", "buscando", "buscamos", "queria", "quería", "quisiera",
     # «no la HEMOS CONSEGUIDO»: la frase de seguimiento del cliente se cotizaba como
     # medicamento ausente (provider 36, 2026-12-17 15:21).
+    # «…EN LA CAJA DICE ALPRAN QUE ES EL NOMBRE QUE LE PONE EL LABORATORIO» terminó cotizando
+    # «⚠️ No disponibles: PONE LABORATORIO» (provider 36, 2026-12-18 08:24).
+    "creo", "creemos", "haber", "leido", "leído", "lei", "leí", "dice", "dicen", "decir",
+    "pone", "ponen", "nombre", "caja", "cajas", "laboratorio", "fabricante", "aclara",
+    "aclarar", "aclare", "aclaro", "interesada", "interesado", "interesa", "interesante",
     "hemos", "conseguido", "conseguir", "conseguimos", "encontrado", "encontramos",
     "hallado", "urgente", "urgencia", "partes", "lados", "todos", "todas",
     "quiero", "quiere", "quisiera", "puede", "puedes", "podria", "podrias", "debe",
