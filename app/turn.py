@@ -2380,14 +2380,28 @@ async def _tool_loop(
                 ),
             )
         else:
-            await _send(
-                ctx, runtime._conv.id, runtime._crm_conv_id,
-                _saludo_de_bienvenida(
-                    runtime._profile,
-                    messages,
-                    getattr(runtime, "primer_turno_sesion", None),
-                ),
-            )
+            # Con opciones recién mostradas y el carrito vacío, el saludo RETOMA la lista.
+            _opciones_vivas = [
+                p for p in (getattr(runtime, "opciones_previas_turno", None) or [])
+            ]
+            if _opciones_vivas and getattr(runtime, "opciones_frescas", False):
+                logger.info(
+                    "saludo suelto: hay %d opción(es) recién mostradas — se retoman",
+                    len(_opciones_vivas),
+                )
+                await _send(
+                    ctx, runtime._conv.id, runtime._crm_conv_id,
+                    MENSAJE_SALUDO_CON_OPCIONES,
+                )
+            else:
+                await _send(
+                    ctx, runtime._conv.id, runtime._crm_conv_id,
+                    _saludo_de_bienvenida(
+                        runtime._profile,
+                        messages,
+                        getattr(runtime, "primer_turno_sesion", None),
+                    ),
+                )
         return None
 
     # CIERRE PURO: "Gracias", "ok gracias", "muchas gracias". No hay nada que buscar, y
@@ -5702,6 +5716,16 @@ MENSAJE_CIERRE_BREVE = (
 MENSAJE_SALUDO = (
     "¡Hola! 👋 ¿Qué medicamento necesitas?\n\n"
     "Escríbeme el nombre y te digo precio y disponibilidad."
+)
+
+# El cliente ACABA de recibir una lista y saluda. Preguntarle «¿qué medicamento necesitas?»
+# es empezar de cero: no escuchó nada de lo que le acabamos de mandar.
+# (provider 36, 2026-12-17 17:44: cinco medicamentos cotizados y a la «Buenas tardes» el
+# agente contestó «¡Hola! 👋 ¿Qué medicamento necesitas?»).
+MENSAJE_SALUDO_CON_OPCIONES = (
+    "¡Hola de nuevo! 👋 Sigo con lo que te mostré.\n\n"
+    "Dime si quieres alguna de esas opciones (por ejemplo «2 cajas de la opción 1») "
+    "o si buscas otro medicamento."
 )
 
 
