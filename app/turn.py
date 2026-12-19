@@ -697,6 +697,12 @@ async def run_turn(
     # metió los cuatro adhesivos al carrito (provider 36, 2026-12-16 16:45). Sin señal de compra
     # —ni número de opción, ni «cajas», ni «quiero/necesito/esas»— no se toca el carrito.
     runtime.es_consulta_de_precio = _es_consulta_sin_compra(user_text)
+    # ¿PREGUNTA POR LA DIRECCIÓN? No es una consulta de catálogo: el modelo responde con la
+    # dirección y el horario que ya tiene, y ninguna palabra («unare», «esquina», «antigua
+    # saas») puede convertirse en un medicamento.
+    runtime.es_pregunta_de_ubicacion = _es_pregunta_de_ubicacion(user_text)
+    if runtime.es_pregunta_de_ubicacion:
+        logger.info("turno: el cliente pregunta por la UBICACIÓN — no se consulta el catálogo")
     # Cargar el último producto consultado persistido en el turno anterior
     # (para el backstop de carrito cuando el cliente responde una cantidad).
     # Defensivo: asyncpg puede devolver JSONB como str si el codec no se aplicó.
@@ -4940,6 +4946,41 @@ _RE_SENAL_DE_COMPRA = re.compile(
     r"agrega\w*|a[ñn][aá]deme|suma\w*|esas|esos|ambas|ambos)\b",
     re.IGNORECASE,
 )
+
+
+_RE_PREGUNTA_UBICACION = re.compile(
+    r"\b(?:d[oó]nde\s+(?:es|queda|quedan|est[aá]n?|es\s+eso|ubica\w*)|"
+    r"en\s+qu[eé]\s+(?:direcci[oó]n|lugar|parte)|cu[aá]l\s+es\s+la\s+direcci[oó]n|"
+    r"direcci[oó]n|ubicaci[oó]n|ubicad[oa]s?|c[oó]mo\s+llego|c[oó]mo\s+llega\w*|"
+    r"es\s+eso|esas\s+farmacias?|la\s+esquina|por\s+d[oó]nde|"
+    r"mapa|waze|google\s+maps)\b",
+    re.IGNORECASE,
+)
+
+
+def _es_pregunta_de_ubicacion(texto: str) -> bool:
+    """¿El cliente pregunta POR DÓNDE QUEDA la farmacia?
+
+    Caso real (provider 36, 2026-12-19 09:36):
+
+        «Disculpa dónde es eso» · «Esas farmacia» · «Eso es donde ???» · «En la antigua saas»
+        «De ka esquina» · «De unare» · «Por el puentesito»
+
+    El agente buscó en el catálogo «ANTIGUA SAAS», «UNARE» y «PUENTESITO», avisó de que no los
+    tenía y llegó a cotizar una FAJA ABDOMINAL. Una pregunta de ubicación no es una consulta de
+    medicamentos: se responde con la dirección y el horario, y no se toca el catálogo.
+    """
+    t = _normalizar_tildes((texto or "").lower())
+    if not t:
+        return False
+    if _RE_PREGUNTA_UBICACION.search(t):
+        return True
+    # «Eso es donde ???» — el «donde» va al final y el patrón pedía «donde es». En un mensaje
+    # corto, la sola palabra «donde» ya es la pregunta.
+    if re.search(r"\bdonde\b", t) and len(t.split()) <= 8:
+        return True
+    # «De unare» / «por el puentesito» a secas, sin más contexto: referencia de lugar.
+    return bool(re.fullmatch(r"\s*(?:de|en|por|desde|hasta)\s+(?:el|la|los|las)?\s*[a-z]{3,}\s*[?.!]*\s*", t))
 
 
 def _es_consulta_sin_compra(texto: str) -> bool:

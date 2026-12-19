@@ -301,6 +301,13 @@ _PALABRAS_FUNCIONALES = {
     # «Favor cotizar los siguientes medicamentos» / «requiere medicinas»: el aviso salió como
     # «⚠️ No tengo REQUIERE MEDICINAS» en una cotización de ocho (provider 36, 2026-12-19 14:04).
     "requiere", "requieren", "requerimos", "necesita", "necesitan", "medicinas", "medicamentos",
+    # REFERENCIAS DE LUGAR: no son fármacos. «En l antigua saas» / «De ka esquina» / «De unare» /
+    # «Por el puentesito» se buscaron en el catálogo y el agente llegó a cotizar una faja
+    # abdominal (provider 36, 2026-12-19 09:37).
+    "antigua", "saas", "esquina", "esquinas", "unare", "puentesito", "puente", "exacto",
+    "aja", "sector", "avenida", "calle", "callejon", "carrera", "cruce", "frente", "cerca",
+    "zona", "municipio", "ciudad", "local", "edificio", "torre", "centro", "comercial",
+    "redoma", "semáforo", "semaforo", "bajada", "subida", "cuadra", "manzana", "al lado",
     "cotizar", "cotizacion", "cotización", "siguientes", "favor", "favorcito", "lista",
     # NOTA DE VOZ MAL TRANSCRITA. «Buenos días, una, un formación, tendrá estás pastillas, y,
     # cuánto cuestan, caricel» se contestó «⚠️ No disponibles en el catálogo: FORMACION» y el
@@ -3353,6 +3360,8 @@ class ToolRuntime:
         # Lo marca `run_turn` con `_es_consulta_sin_compra`: si el cliente solo pregunta
         # precios, `agregar_al_carrito` no toca el carrito.
         self.es_consulta_de_precio: bool = False
+        # El cliente pregunta por la dirección de la farmacia: no hay nada que buscar.
+        self.es_pregunta_de_ubicacion: bool = False
         # SKU reales que el BACKSTOP ya agregó al carrito en ESTE turno (pre-LLM
         # o en-loop). El LLM luego vuelve a llamar agregar_al_carrito con los
         # mismos productos (pensa que debe confirmar la selección); sin esto, el
@@ -4429,6 +4438,20 @@ class ToolRuntime:
         # tal cual tres veces en el mismo turno, 3.5 s cada una, y cada variante era un cache
         # miss. Se quitan las palabras de relleno del PRINCIPIO (solo del principio: «gotas
         # del carmen» no se toca).
+        if getattr(self, "es_pregunta_de_ubicacion", False):
+            logger.info(
+                "buscar_medicamento: '%s' — el cliente pregunta por la UBICACIÓN, no por un "
+                "medicamento: no se consulta el catálogo", nombre,
+            )
+            return {
+                "ok": False,
+                "error": "no_es_consulta_de_catalogo",
+                "detalle": (
+                    "El cliente pregunta por la DIRECCIÓN / ubicación de la farmacia. Contesta "
+                    "con la dirección y el horario que tienes en tu contexto. NO busques en el "
+                    "catálogo y no ofrezcas medicamentos."
+                ),
+            }
         nombre = _sin_muletillas_iniciales(nombre)
         # PUNTUACIÓN PEGADA A LA PALABRA: «Buenos días. Tensiómetro? Precio x favor gracias.»
         # llegaba como «días. tensiómetro» y el guard de nombre ausente marcaba ['dias.',
@@ -6793,6 +6816,16 @@ class ToolRuntime:
     async def _agregar_al_carrito(self, args: dict[str, Any]) -> dict[str, Any]:
         # El cliente preguntó precios de varios productos: NO está eligiendo. Si el modelo (o
         # el backstop) intenta agregar, se le dice y no se toca el carrito.
+        if getattr(self, "es_pregunta_de_ubicacion", False):
+            logger.info("carrito: el cliente pregunta por la UBICACIÓN — no se agrega nada")
+            return {
+                "ok": False,
+                "error": "no_es_una_eleccion",
+                "detalle": (
+                    "El cliente pregunta por la DIRECCIÓN / ubicación de la farmacia. Contesta "
+                    "con la dirección y el horario; no agregues nada al carrito."
+                ),
+            }
         if getattr(self, "es_consulta_de_precio", False):
             logger.warning(
                 "carrito: '%s' es una consulta de precios, no una elección — no se agrega %s",
