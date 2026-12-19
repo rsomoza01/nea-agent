@@ -3882,6 +3882,7 @@ async def _tool_loop(
                         # cierre en medio y «Lo tengo en: 50 mg.» pegado al ✅ (provider 36,
                         # 2026-12-17 17:44) porque la receta no pasa por `run_turn`.
                         receta_final = _sin_encabezado_huerfano(receta_final)
+                        receta_final = _sin_sobrantes_huerfanos(receta_final)
                         receta_final = _sin_cierre_sin_lista(receta_final)
                         receta_final = _cierre_al_final(receta_final)
                         # GUARDAR LO QUE SE MOSTRÓ. La receta se envía directo y NO pasa por
