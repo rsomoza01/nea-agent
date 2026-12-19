@@ -8145,7 +8145,7 @@ def _sin_promesa_sin_lista(texto: str) -> str:
         r"aqu[ií] (?:est[aá]|est[aá]n|tienes) (?:lo que |lo |las |los )?|"
         r"lo que (?:tenemos|manejamos|hay)|"
         r"tenemos (?:estas|estos|las|los)|"
-        r"tenemos disponible|tenemos disponibles|s[ií], tenemos|s[ií] lo tenemos|"
+        r"tenemos disponible|tenemos disponibles|s[ií],?\s+(?:lo\s+)?tenemos|"
         r"te muestro|estas (?:son las )?opciones|opciones 👇|👇",
         re.IGNORECASE,
     )
