@@ -5261,7 +5261,11 @@ class ToolRuntime:
                 _cabeza_limpia
                 and len(_cabeza_limpia) >= 4
                 and _cabeza_limpia.lower() != nombre.lower()
-                and (data.get("products") or [])
+                # ANTES exigía que la consulta completa hubiera devuelto ALGO. Con
+                # «tensiometro de brazo» el CRM devuelve CERO y el agente se rendía, aunque
+                # «tensiometro» sí tiene productos (TENSIOMETRO DIGITAL PREMIUM BIALY,
+                # provider 36, 2026-12-19 11:55: dijo «no me aparece ningún tensiómetro»).
+                and self._dentro_del_presupuesto()
             ):
                 data_c = await self._ctx.crm.get_products(
                     self._provider_id, q=_cabeza_limpia, limit=20
