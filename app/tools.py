@@ -4329,6 +4329,27 @@ class ToolRuntime:
         # (provider 36, 2026-12-19 07:10). Solo se quita el punto tras una letra y antes de un
         # espacio o del final: «0.4 mg» queda intacto.
         nombre = re.sub(r"(?<=[^\W\d_])[.,;:!?]+(?=\s|$)", "", nombre).strip()
+        # EL ENVASE Y LA CANTIDAD TAMBIÉN AQUÍ, no solo en `_limpiar_termino_medicamento`:
+        # `nombre_pedido` se captura más abajo y el guard de «nombre ausente» comparaba
+        # ['pastillas'] contra los títulos, marcaba el producto como inexistente y el flag
+        # (pegajoso) vaciaba la lista que la búsqueda limpia SÍ había encontrado.
+        # «olmesartan 40mg 1 pastillas» → OLMESARTAN 40MG X14 COMPR GENVEN descartado
+        # (provider 36, 2026-12-19 13:41).
+        nombre = re.sub(
+            r"\b\d+\s*x?\s*(?:bl[ií]ster(?:es)?|cajas?|pastillas?|tabletas?|comprimidos?|"
+            r"c[aá]psulas?|unidades?|frascos?|sobres?|ampollas?|tubos?|viales?|tiras?|"
+            r"caps?|tabs?|comp(?:rimidos?)?|grageas|ovulos|óvulos)\b",
+            " ",
+            nombre,
+            flags=re.IGNORECASE,
+        )
+        nombre = re.sub(
+            r"\b(?:bl[ií]ster(?:es)?|cajas?|pastillas?|unidades?|frascos?|sobres?|viales?)\b",
+            " ",
+            nombre,
+            flags=re.IGNORECASE,
+        )
+        nombre = re.sub(r"\s{2,}", " ", nombre).strip()
         # «30 tabletas» / «caja de 30» NO es un medicamento: refina el último que se buscó.
         if nombre and _es_solo_presentacion(nombre):
             _previo = str(getattr(self, "last_term", "") or "").strip()
