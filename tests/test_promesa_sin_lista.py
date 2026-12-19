@@ -70,3 +70,17 @@ def test_otras_formas_de_anunciar_una_lista():
         salida = _sin_promesa_sin_lista(f"{anuncio}\n\n⚠️ No tengo GLUCOMETRO.")
         assert anuncio not in salida, (anuncio, salida)
         assert "No tengo GLUCOMETRO" in salida, salida
+
+
+def test_la_puntuacion_pegada_a_la_palabra_no_rompe_el_termino():
+    """«Buenos días. Tensiómetro? Precio x favor gracias.» llegaba como «días. tensiómetro» y
+    el guard de nombre ausente marcaba ['dias.', 'gracias.']: «No tengo TENSIOMETRO» con el
+    tensiómetro en catálogo (provider 36, 2026-12-19 07:10)."""
+    import re
+
+    pat = re.compile(r"(?<=[^\W\d_])[.,;:!?]+(?=\s|$)")
+    assert pat.sub("", "días. tensiómetro") == "días tensiómetro"
+    assert pat.sub("", "gracias. tensiómetro") == "gracias tensiómetro"
+    # las dosis no se tocan
+    assert pat.sub("", "tamsulom 0,4 mg") == "tamsulom 0,4 mg"
+    assert pat.sub("", "dexametasona 4.5 mg x 1") == "dexametasona 4.5 mg x 1"

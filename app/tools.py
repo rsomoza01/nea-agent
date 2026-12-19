@@ -4298,6 +4298,12 @@ class ToolRuntime:
         # miss. Se quitan las palabras de relleno del PRINCIPIO (solo del principio: «gotas
         # del carmen» no se toca).
         nombre = _sin_muletillas_iniciales(nombre)
+        # PUNTUACIÓN PEGADA A LA PALABRA: «Buenos días. Tensiómetro? Precio x favor gracias.»
+        # llegaba como «días. tensiómetro» y el guard de nombre ausente marcaba ['dias.',
+        # 'gracias.'] — el cliente leía «⚠️ No tengo TENSIOMETRO» con el tensiómetro en catálogo
+        # (provider 36, 2026-12-19 07:10). Solo se quita el punto tras una letra y antes de un
+        # espacio o del final: «0.4 mg» queda intacto.
+        nombre = re.sub(r"(?<=[^\W\d_])[.,;:!?]+(?=\s|$)", "", nombre).strip()
         # «30 tabletas» / «caja de 30» NO es un medicamento: refina el último que se buscó.
         if nombre and _es_solo_presentacion(nombre):
             _previo = str(getattr(self, "last_term", "") or "").strip()
