@@ -8516,8 +8516,22 @@ def _grupos_con_el_encabezado_correcto(texto: str) -> str:
                 while salida and salida[-1].strip() and not _RE_LINEA_PRODUCTO.match(salida[-1]):
                     salida.pop()
             continue
-        if linea.strip() and not linea.strip().startswith("$"):
-            encabezado = linea.strip()
+        # UN AVISO NO ES UN ENCABEZADO. El grupo se imprime así:
+        #     EMPAGLIFOZINA
+        #     ⚠️ No tengo de 10 mg. Lo tengo en: 25 mg.
+        #     💊 1. EMPAGLIFLOZINA 25MG …
+        # y la línea del aviso PISABA el encabezado: `cabeza` pasaba a ser «tengo» y el guard
+        # borraba los productos del grupo (provider 36, 2026-12-19 15:27: dejó sin opciones a
+        # empagliflozina y tadalafilo, con las presentaciones de 25 y 20 mg disponibles).
+        _limpia = linea.strip()
+        if (
+            _limpia
+            and not _limpia.startswith(("$", "⚠️", "ℹ️", "+", "👉", "🛒", "✅"))
+            and "No tengo" not in _limpia
+            and "Lo tengo en" not in _limpia
+            and "principio activo" not in _limpia
+        ):
+            encabezado = _limpia
         salida.append(linea)
         i += 1
     if not quitados:
