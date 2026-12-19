@@ -8496,6 +8496,13 @@ def _grupos_con_el_encabezado_correcto(texto: str) -> str:
                 # Al menos DOS de la misma otra molécula: una sola ficha distinta suele ser
                 # el respaldo mezclado, no una sustitución (test_tool_loop_respaldo::a6).
                 if len(otros) >= 2 and comun:
+                    logger.info(
+                        "guard encabezado: '%s' quita %s (común=%s · casan=%s)",
+                        encabezado.strip()[:30],
+                        [t[:28] for _, t in otros][:4],
+                        sorted(comun)[:3],
+                        [bloque[j][:28] for j in casan][:3],
+                    )
                     for j, _ in otros:
                         bloque[j] = ""
                         quitados += 1
