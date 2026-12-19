@@ -5439,6 +5439,34 @@ class ToolRuntime:
             # cliente se quedó SIN RESPUESTA (provider 36, 2026-12-12 12:28). Con el fármaco
             # solo («analper») sí hay productos, así que se ofrecen con el aviso de que la
             # variante pedida no está.
+            # CÓDIGOS DE VITAMINA/FÓRMULA UNIDOS POR «+»: el catálogo titula «VITAMINA D3 + K2»
+            # y la consulta «d3 k2» (AND) devuelve CERO. El cliente pedía precio y presentación
+            # de D3+K2 y el agente decía «No tengo D3 K2» con el producto en catálogo a $7,00
+            # (provider 36, 2026-12-19 15:40).
+            _codigos = [
+                w for w in (_termino_sin_forma(nombre) or nombre).split()
+                if re.fullmatch(r"[a-z]{1,4}\d{1,3}", w.lower())
+            ]
+            if len(_codigos) >= 2:
+                _con_mas = " + ".join(_codigos)
+                try:
+                    _d_mas = await self._ctx.crm.get_products(
+                        self._provider_id, q=_con_mas, limit=20
+                    )
+                except Exception:  # noqa: BLE001
+                    _d_mas = {}
+                _prods_mas = filtrar_relevantes(
+                    _con_mas, _dedupe_por_nombre(_d_mas.get("products") or []),
+                    permitir_typo=not es_alias,
+                )
+                if _prods_mas:
+                    logger.info(
+                        "buscar_medicamento: '%s' sin resultados — recuperado como '%s' "
+                        "(%d productos)", nombre, _con_mas, len(_prods_mas),
+                    )
+                    products = _prods_mas
+                    data = _d_mas
+                    self.last_term = _con_mas
             _cabeza = (_termino_sin_forma(nombre) or nombre).split()[0] if nombre else ""
             _cabeza_limpia = _limpiar_termino_medicamento(_cabeza) or _cabeza
             if (
