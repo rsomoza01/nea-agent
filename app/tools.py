@@ -1038,6 +1038,14 @@ _ATRIBUTOS_NO_PRODUCTO = frozenset({
     "seca", "mixto", "mixta", "sensible", "sensibles", "delicado", "delicada", "natural",
     "normal", "extra", "fuerte", "suave", "humectante", "hidratante", "nutritivo",
     "anticaspa", "antifrizz", "frizz", "brillo", "suavidad", "crecimiento",
+    # SITIO DEL CUERPO Y MEDIDA: son ESPECIFICACIÓN, no el nombre. «tensiometro de BRAZO» /
+    # «de MUÑECA» no existe como tal en el catálogo, pero TENSIOMETRO DIGITAL sí: el guard de
+    # «otro fármaco» exigía «muñeca» en el título y borraba la lista, dejando «No tengo
+    # TENSIOMETRO MUÑECA» con el tensiómetro en catálogo (provider 36, 2026-12-19 12:57).
+    "brazo", "brazos", "muneca", "muñeca", "munecas", "muñecas", "dedo", "dedos",
+    "pierna", "piernas", "rodilla", "rodillas", "tobillo", "cintura", "talla", "tallas",
+    "tamano", "tamaño", "grande", "grandes", "mediano", "mediana", "pequeno", "pequeño",
+    "pequena", "pequeña", "chico", "chica", "litro", "litros", "pulgada", "pulgadas",
 })
 
 
