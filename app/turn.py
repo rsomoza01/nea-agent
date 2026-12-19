@@ -3846,7 +3846,8 @@ async def _tool_loop(
                                 )
                         logger.info(
                             "receta: %d grupo(s) %s · no disponibles %s · ya mostrados %s",
-                            len(grupos), [g[0] for g in grupos], no_disponibles, ya_mostrados,
+                            len(grupos), [(g[0], len(g[1] or [])) for g in grupos],
+                            no_disponibles, ya_mostrados,
                         )
                         receta_final = _formatear_receta(
                             grupos, no_disponibles, avisos,
