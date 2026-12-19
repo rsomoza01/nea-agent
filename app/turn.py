@@ -2462,6 +2462,9 @@ async def _tool_loop(
         farmacia
         and carrito_vacio_ahora
         and not _trae_eleccion
+        # «Disculpa, ¿dónde es eso?» se contestaba con el cierre breve («¡Con gusto! Si
+        # necesitas algo más…») en vez de con la dirección (provider 36, 2026-12-19 09:36).
+        and not getattr(runtime, "es_pregunta_de_ubicacion", False)
         and _lead_esta_cerrando(_cierre_texto)
         # «buenas tardes» y «buen día» son SALUDOS, no despedidas: `_lead_esta_cerrando`
         # los cuenta como cierre y el cliente que saluda recibía «¡Con gusto! 🙌 Si
