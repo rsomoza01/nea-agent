@@ -1105,6 +1105,34 @@ def _tokens_con_decimal(texto: str) -> list[str]:
     return [w.replace(",", ".") for w in _RE_TOKEN_CON_DECIMAL.findall((texto or "").lower())]
 
 
+def _es_otra_molecula(termino: str, titulo: str) -> bool:
+    """¿El producto es OTRO fármaco que se parece por el final de la palabra?
+
+    El catálogo, buscando «empaglifozina» (typo del cliente), devuelve **DAPAGLIFLOZINA**
+    mezclada con la empagliflozina real: comparten `–gliflozina` y el fuzzy las da por buenas.
+    Pero son fármacos distintos (una es empagliflozina, la otra dapagliflozina) y ofrecerlas bajo
+    el mismo encabezado es un error de los caros.
+
+    Regla: mismo FINAL (5 letras) y ARRANQUE distinto (3 letras) = otra molécula. Los casos
+    legítimos no caen: «tadalafilo»/«tadalafil» no comparten final, y «losartan»/«losartana»
+    puntúa 0.941 (por encima del umbral de parecido).
+    """
+    nucleos = [
+        w for w in _normalizar_tildes((termino or "").lower()).split()
+        if len(w) >= 6 and not any(c.isdigit() for c in w)
+    ]
+    if not nucleos:
+        return False
+    for w in _normalizar_tildes((titulo or "").lower()).replace("-", " ").split():
+        if len(w) < 6 or any(c.isdigit() for c in w):
+            continue
+        for n in nucleos:
+            if n[-5:] == w[-5:] and n[:3] != w[:3]:
+                if difflib.SequenceMatcher(None, n, w).ratio() < 0.9:
+                    return True
+    return False
+
+
 def _sin_envase(texto: str) -> str:
     """Quita «6 Blíster», «1 caja 30 pastillas», «100 unidades» del texto del cliente.
 
@@ -4093,6 +4121,53 @@ class ToolRuntime:
             return None  # el crudo traía dosis y el inferido la perdería
         return inferido
 
+    async def _productos_primera_consulta(self, q: str) -> dict[str, Any]:
+        """Primera consulta de un término, con caché del turno (la llena el prefetch).
+
+        Las ocho búsquedas de una cotización se hacían de una en una: 2-8 s cada una y 38 s el
+        turno (provider 36, 2026-12-19). `precargar_terminos` lanza en PARALELO la primera
+        consulta de cada medicamento; aquí solo se recoge el resultado.
+        """
+        cache: dict[str, Any] = getattr(self, "_cache_primera", None) or {}
+        self._cache_primera = cache
+        clave = _clave_busqueda(q) or q
+        if clave in cache:
+            return cache[clave]
+        data = await self._ctx.crm.get_products(self._provider_id, q=q, limit=20)
+        cache[clave] = data
+        return data
+
+    async def precargar_terminos(self, terminos: list[str]) -> int:
+        """Lanza EN PARALELO la primera consulta de cada término. Devuelve cuántas hizo."""
+        cache: dict[str, Any] = getattr(self, "_cache_primera", None) or {}
+        self._cache_primera = cache
+        pendientes = []
+        for t in terminos or []:
+            limpio = _limpiar_termino_medicamento(t) or str(t or "").strip()
+            clave = _clave_busqueda(limpio) or limpio
+            if clave and clave not in cache:
+                pendientes.append((clave, limpio))
+        if len(pendientes) < 2:
+            return 0
+        # Se acota a 12 para no abrir una tormenta de peticiones contra el CRM.
+        pendientes = pendientes[:12]
+        _t0 = time.monotonic()
+
+        async def _uno(clave: str, termino: str) -> None:
+            try:
+                cache[clave] = await self._ctx.crm.get_products(
+                    self._provider_id, q=termino, limit=20
+                )
+            except Exception:  # noqa: BLE001
+                pass
+
+        await asyncio.gather(*(_uno(c, t) for c, t in pendientes))
+        logger.info(
+            "prefetch: %d término(s) consultados en paralelo en %.1f s",
+            len(pendientes), time.monotonic() - _t0,
+        )
+        return len(pendientes)
+
     def _dentro_del_presupuesto(self) -> bool:
         """¿Queda tiempo del presupuesto de ESTA búsqueda?
 
@@ -4859,7 +4934,7 @@ class ToolRuntime:
             _q = _limpia
         if _q != nombre:
             logger.info("buscar_medicamento: consulta limpia '%s' → '%s'", nombre, _q)
-        data = await self._ctx.crm.get_products(self._provider_id, q=_q, limit=20)
+        data = await self._productos_primera_consulta(_q)
         self.last_term = nombre
         # Formas de pago del tenant (markdown `paymenType` de providers/{id}).
         # El CRM las devuelve en el mismo response; se cachean en el runtime para
@@ -6141,6 +6216,22 @@ class ToolRuntime:
                     "buscar_medicamento: '%s' — base genérica con propósito «%s»: no se "
                     "listan productos sin relación", nombre, self.proposito_pedido,
                 )
+        # OTRA MOLÉCULA NO ENTRA. Se prefiere la lista vacía a cotizar dapagliflozina bajo el
+        # nombre de empagliflozina; si TODAS fueran de otra molécula se dejan (mejor eso que
+        # nada) y el guard de encabezados decidirá.
+        if products and not es_alias:
+            _propias = [
+                p for p in products
+                if not _es_otra_molecula(
+                    nombre, str(p.get("producto") or p.get("nombre") or p.get("title") or "")
+                )
+            ]
+            if _propias and len(_propias) < len(products):
+                logger.info(
+                    "buscar_medicamento: '%s' — %d producto(s) de OTRA molécula descartados",
+                    nombre, len(products) - len(_propias),
+                )
+                products = _propias
         _ausentes = getattr(self, "nombres_ausentes", set())
         if (
             self.no_hay_con_ese_nombre

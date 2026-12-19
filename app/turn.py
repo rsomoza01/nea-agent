@@ -3318,6 +3318,14 @@ async def _tool_loop(
                     # veta estos términos (negó 'acetaminofen' en una receta real).
                     runtime.en_receta = True
                     runtime.medicamentos_receta = list(medicamentos)
+                    # PREFETCH EN PARALELO: la primera consulta de cada medicamento se lanza
+                    # de una vez (8 búsquedas de 2-8 s en serie eran 38 s de turno, provider
+                    # 36, 2026-12-19). Los rescates siguen siendo secuenciales, pero ya parten
+                    # con la consulta base resuelta.
+                    try:
+                        await runtime.precargar_terminos(list(medicamentos))
+                    except Exception as _e:  # noqa: BLE001
+                        logger.info("prefetch: no se pudo precargar (%s)", _e)
                     # (titulo, productos, nombre que pidió el cliente)
                     grupos: list[tuple[str, list[dict[str, Any]], str]] = []
                     # Medicamentos cuya lista es la MISMA del turno anterior: se nombran, no
