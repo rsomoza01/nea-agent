@@ -126,3 +126,19 @@ def test_un_gracias_solo_sigue_siendo_cierre():
     for texto in ("gracias", "ok gracias", "muchas gracias!", "perfecto, gracias",
                   "de antemano gracias"):
         assert _lead_esta_cerrando(texto), texto
+
+
+def test_d3_mas_k2_encuentra_el_producto():
+    """«VITAMINA D3 + K2 X 60 TAB» es lo que pide «D3+K2»: los CÓDIGOS son palabras."""
+    from types import SimpleNamespace
+
+    from app.turn import _palabras_de, _solo_lo_del_turno
+
+    assert _palabras_de("disponen de D3+K2") == ["disponen", "de", "d3", "k2"]
+    texto = "D3 K2\n💊 1. VITAMINA D3 + K2 X 60 TAB VO FITOSANA\n   $7,00  |  Bs 6.600,00"
+    rt = SimpleNamespace(
+        texto_cliente="Amigos disponen de D3+K2", last_term="d3 k2",
+        last_products_term="d3 k2", last_ocr_term="", medicamentos_receta=[],
+        alias_usado=None, pide_recomendacion=False,
+    )
+    assert "VITAMINA D3 + K2" in _solo_lo_del_turno(texto, rt)

@@ -5444,8 +5444,8 @@ class ToolRuntime:
             # de D3+K2 y el agente decía «No tengo D3 K2» con el producto en catálogo a $7,00
             # (provider 36, 2026-12-19 15:40).
             _codigos = [
-                w for w in (_termino_sin_forma(nombre) or nombre).split()
-                if re.fullmatch(r"[a-z]{1,4}\d{1,3}", w.lower())
+                w for w in (nombre or "").split()
+                if re.fullmatch(r"[a-z]{1,4}\d{1,3}", _normalizar_tildes(w.lower()))
             ]
             if len(_codigos) >= 2:
                 _con_mas = " + ".join(_codigos)

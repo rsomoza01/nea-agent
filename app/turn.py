@@ -7760,7 +7760,9 @@ _RE_AVISO_FALTA = re.compile(r"^\s*[⚠️\u26a0\ufe0f]*\s*No tengo\b", re.IGNOR
 _RE_LINEA_PRODUCTO = re.compile(r"^\s*💊\s*\d+\.")
 
 
-_RE_PALABRA = re.compile(r"[a-zñáéíóúü]+")
+# Los CÓDIGOS son palabras: «D3», «K2», «B12», «CoQ10». Sin el número, «D3+K2» quedaba en
+# ['d', 'k'] y ningún producto casaba con lo que pidió el cliente.
+_RE_PALABRA = re.compile(r"[a-zñáéíóúü]+\d*")
 
 
 def _palabras_de(texto: str) -> list[str]:
@@ -8405,6 +8407,21 @@ def _solo_lo_del_turno(texto: str, runtime: Any) -> str:
     opciones_fuera = 0
     for i, nucleo in zip(idx, nucleos):
         if nucleo and nucleo in permitidas:
+            continue
+        # CUALQUIER palabra del título sirve, no solo la primera: «VITAMINA D3 + K2 X 60 TAB»
+        # tiene por núcleo «vitamina» y el cliente pidió «d3 k2», así que el guard borraba el
+        # producto correcto y dejaba «No tengo D3 K2» con el D3+K2 en catálogo (provider 36,
+        # 2026-12-19 21:30).
+        _titulo_i = _palabras_de(re.sub(r"^\s*💊\s*\d+\.\s*", "", lineas[i]))
+        if any(
+            w in permitidas
+            or (
+                len(w) >= 4
+                and any(_prefijo_comun(w, p) >= 5 for p in permitidas if len(p) >= 4)
+            )
+            for w in _titulo_i
+            if len(w) >= 2
+        ):
             continue
         # tolerancia a typo/alias: «jelco» vs «yelco»
         if nucleo and any(
