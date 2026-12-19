@@ -911,6 +911,13 @@ async def run_turn(
                     "turno con %d medicamento(s) — se limitan los rescates caros",
                     len(_lista_turno),
                 )
+                # PREFETCH ANTES DE LA PRIMERA BÚSQUEDA. El modelo busca antes que el backstop:
+                # si se precarga aquí, sus ocho consultas salen de la caché del turno en vez de
+                # ir al CRM de una en una (2-4 s cada una, ~20 s de turno).
+                try:
+                    await runtime.precargar_terminos(list(_lista_turno))
+                except Exception as _e:  # noqa: BLE001
+                    logger.info("prefetch: no se pudo precargar (%s)", _e)
         except Exception:  # noqa: BLE001 — el conteo nunca rompe el turno
             pass
     # ── PRE-BÚSQUEDA DETERMINISTA (consulta simple) ───────────────────────────────────
