@@ -43,3 +43,18 @@ def test_el_doble_principio_se_conserva():
     termino = _limpiar_termino_medicamento("sacubitril valsartan 24mg + 26mg 1 caja 100 pastillas")
     assert "sacubitril" in termino and "valsartan" in termino and "24mg" in termino, termino
     assert "pastillas" not in termino and "caja" not in termino, termino
+
+
+def test_el_envase_se_quita_antes_de_trocear_la_lista():
+    from app.turn import _medicamentos_enumerados
+
+    msg = (
+        "- Rivaroxaban 20mg \n- Ketorolaco 30mg 6 Blíster \n- Omeprazol 6 Blíster \n"
+        "- Tadalafilo 5mg 1 caja 30 pastillas \n"
+        "- Olmesartan 40mg 1 Caja de 100 Pastillas"
+    )
+    items = _medicamentos_enumerados(msg)
+    assert items == [
+        "rivaroxaban 20mg", "ketorolaco 30mg", "omeprazol",
+        "tadalafilo 5mg", "olmesartan 40mg",
+    ], items

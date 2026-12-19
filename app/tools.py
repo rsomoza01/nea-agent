@@ -1101,6 +1101,34 @@ def _tokens_con_decimal(texto: str) -> list[str]:
     return [w.replace(",", ".") for w in _RE_TOKEN_CON_DECIMAL.findall((texto or "").lower())]
 
 
+def _sin_envase(texto: str) -> str:
+    """Quita «6 Blíster», «1 caja 30 pastillas», «100 unidades» del texto del cliente.
+
+    Se aplica al MENSAJE COMPLETO, antes de trocearlo en medicamentos: así no quedan números
+    huérfanos («omeprazol 6») que el agente leía como DOSIS («No tengo de 6 mg. Lo tengo en: 20
+    mg») ni envases («No tengo envase de 30 unidades»), y una dosis sin unidad
+    («amoxicilina 500») se conserva tal cual.
+    """
+    if not texto:
+        return texto
+    # Solo ENVASES: «caps»/«tabs» se quedan porque en «Omega 3 caps» el 3 es la concentración
+    # y quitarlo dejaría «omega» (lo cazó test_lista_en_una_linea).
+    limpio = re.sub(
+        r"\b\d+\s*x?\s*(?:bl[ií]ster(?:es)?|cajas?|pastillas?|tabletas?|comprimidos?|"
+        r"c[aá]psulas?|unidades?|frascos?|sobres?|ampollas?|tubos?|viales?|tiras?)\b",
+        " ",
+        texto,
+        flags=re.IGNORECASE,
+    )
+    limpio = re.sub(
+        r"\b(?:bl[ií]ster(?:es)?|cajas?|pastillas?|unidades?|frascos?|sobres?|viales?)\b",
+        " ",
+        limpio,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"[ \t]{2,}", " ", limpio)
+
+
 def _limpiar_termino_medicamento(term: str) -> str:
     """Deja SOLO las palabras "sustantivas" (posible fármaco) del término.
 

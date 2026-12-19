@@ -48,6 +48,7 @@ from app.state import (
     utcnow,
 )
 from app.tools import (
+    _sin_envase,
     _es_solo_dosis,
     _VARIANTES_DE_MARCA,
     _etiqueta_de_forma,
@@ -11704,7 +11705,7 @@ def _medicamentos_por_oraciones(texto: str) -> list[str]:
     Solo actúa si hay 3+ oraciones y la mayoría EMPIEZA por envase o forma: una receta normal
     («tomar 1 cada 8 horas. volver en 7 días.») no pasa el filtro.
     """
-    t = _coma_decimal(texto or "")
+    t = _coma_decimal(_sin_envase(texto or ""))
     if "\n" in t.strip():
         return []
     crudos = [p.strip(" .;:") for p in re.split(r"(?<=[a-z0-9])\.\s+", t, flags=re.IGNORECASE)]
@@ -11744,6 +11745,10 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
     # «…amiga María, ustedes tendrán SEDIVAL…» producia el trozo 'maria' y el cliente
     # leia «No disponibles en el catalogo: MARIA».
     texto = _sin_nombre_de_persona(texto)
+    # EL ENVASE, ANTES DE TROCEAR: «Omeprazol 6 Blíster» → «Omeprazol». Si se quita después,
+    # queda el «6» suelto y el agente lo lee como dosis («No tengo de 6 mg») — provider 36,
+    # 2026-12-19 09:31, siete de ocho medicamentos declarados no disponibles.
+    texto = _sin_envase(texto)
     # La coma decimal no separa medicamentos: 'bisoprolol 2,5 mg' es uno solo.
     limpio_txt = _coma_decimal(texto)
     # ── LISTA CON VIÑETAS ────────────────────────────────────────────────────────────────
