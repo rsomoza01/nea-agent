@@ -8575,8 +8575,21 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
             continue
         if palabra in _palabras_alias:
             continue
-        if palabra not in titulos:
-            faltan.append(palabra)
+        if palabra in titulos:
+            continue
+        # TOLERANCIA AL TYPO: «empaglifozina» (como lo escribió el cliente) vs
+        # EMPAGLIFLOZINA. Exacto no casa y el guard borraba la lista que la búsqueda SÍ había
+        # encontrado — el cliente veía «No tengo de 10 mg» sin ninguna opción (provider 36,
+        # 2026-12-19 14:04).
+        _titulos_tokens = set(titulos.split())
+        if any(
+            (len(palabra) >= 5 and _prefijo_comun(palabra, t) >= 5)
+            or difflib.SequenceMatcher(None, palabra, t).ratio() >= 0.85
+            for t in _titulos_tokens
+            if len(t) >= 5
+        ):
+            continue
+        faltan.append(palabra)
     if not faltan:
         return texto
     # El nombre va como lo PIDIÓ el cliente (con su calificativo), pero SIN el saludo ni las

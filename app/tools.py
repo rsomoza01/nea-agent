@@ -298,6 +298,10 @@ _PALABRAS_FUNCIONALES = {
     "fabricante", "aclara", "aclarar", "aclare", "aclaro", "aclaran",
     "interesada", "interesado", "interesa", "interesante",
     "principio", "activo", "generico", "comercial",
+    # «Favor cotizar los siguientes medicamentos» / «requiere medicinas»: el aviso salió como
+    # «⚠️ No tengo REQUIERE MEDICINAS» en una cotización de ocho (provider 36, 2026-12-19 14:04).
+    "requiere", "requieren", "requerimos", "necesita", "necesitan", "medicinas", "medicamentos",
+    "cotizar", "cotizacion", "cotización", "siguientes", "favor", "favorcito", "lista",
     # NOTA DE VOZ MAL TRANSCRITA. «Buenos días, una, un formación, tendrá estás pastillas, y,
     # cuánto cuestan, caricel» se contestó «⚠️ No disponibles en el catálogo: FORMACION» y el
     # medicamento real (CARICEL) ni se buscó (provider 36, 2026-12-18 11:32).
