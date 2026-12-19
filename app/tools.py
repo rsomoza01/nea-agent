@@ -4350,6 +4350,14 @@ class ToolRuntime:
             flags=re.IGNORECASE,
         )
         nombre = re.sub(r"\s{2,}", " ", nombre).strip()
+        # EL FLAG DE «NO HAY CON ESE NOMBRE» ES DE ESTA BÚSQUEDA, NO DEL TURNO.
+        # Se quedaba encendido tras el primer medicamento inexistente y TODOS los siguientes
+        # descartaban sus productos: en una lista de ocho, el primero que no estaba
+        # (empagliflozina 10 mg, que solo hay de 25) hacía que rivaroxabán, ketorolaco,
+        # omeprazol, tadalafilo y olmesartán —todos en catálogo— salieran como «no
+        # disponibles» (provider 36, 2026-12-19 09:31). La memo por producto sigue en
+        # `nombres_ausentes`, que va por CLAVE.
+        self.no_hay_con_ese_nombre = False
         # «30 tabletas» / «caja de 30» NO es un medicamento: refina el último que se buscó.
         if nombre and _es_solo_presentacion(nombre):
             _previo = str(getattr(self, "last_term", "") or "").strip()
