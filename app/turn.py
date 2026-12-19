@@ -7192,6 +7192,18 @@ def _pide_medicamento_en_el_texto(texto: str | None) -> bool:
     for cand in candidatos:
         if cand and _termino_es_medicamento_plausible(cand):
             return True
+    # CÓDIGOS DE VITAMINA Y DE FÓRMULA: «D3+K2», «B12», «Omega 3», «CoQ10» no pasan el filtro de
+    # «medicamento plausible» (son letra+número) y el «De antemano gracias» se comía la consulta:
+    # el cliente pedía precio y presentación de D3+K2 y recibía «¡Con gusto! Si necesitas algo
+    # más, aquí estoy» (provider 36, 2026-12-19 15:40).
+    _t = _normalizar_tildes(cuerpo.lower())
+    if re.search(r"\b[a-z]{1,4}\s*\d{1,2}\b", _t) and re.search(
+        r"\b(?:disponen|dispone|tienen|tiene|venden|manejan|hay|precio|costo|cu[aá]nto|"
+        r"presentaci[oó]n|presentaciones|disponibilidad)\b",
+        _t,
+    ):
+        logger.info("no es un cierre: el mensaje pide precio/presentación de un código")
+        return True
     return False
 
 

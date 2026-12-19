@@ -99,3 +99,30 @@ class TestTerminoDeLaConsulta:
     )
     def test_los_medicamentos_reales_siguen_siendo_plausibles(self, termino):
         assert _termino_es_medicamento_plausible(termino) is True
+
+
+def test_un_codigo_de_vitamina_no_es_un_cierre():
+    """«Amigos disponen de D3+K2 … me indica costo y presentación. De antemano gracias.»
+
+    provider 36, 2026-12-19 15:40 → «¡Con gusto! 🙌 Si necesitas algo más, aquí estoy.»
+
+    «D3+K2» es letra+número, así que no pasaba el filtro de medicamento plausible y el «gracias»
+    final se comía la consulta.
+    """
+    from app.turn import _lead_esta_cerrando
+
+    consulta = (
+        "Hola. Buenas tardes \n\nAmigos disponen de D3+K2\nPor favor me indica costo y "
+        "presentación.\n\nDe antemano gracias."
+    )
+    assert not _lead_esta_cerrando(consulta)
+    assert not _lead_esta_cerrando("tienen omega 3? gracias")
+    assert not _lead_esta_cerrando("precio de la vitamina b12, gracias")
+
+
+def test_un_gracias_solo_sigue_siendo_cierre():
+    from app.turn import _lead_esta_cerrando
+
+    for texto in ("gracias", "ok gracias", "muchas gracias!", "perfecto, gracias",
+                  "de antemano gracias"):
+        assert _lead_esta_cerrando(texto), texto
