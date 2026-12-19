@@ -1692,6 +1692,8 @@ async def run_turn(
         clean = _sin_cierre_sin_lista(clean)
         # La misma negativa no se dice dos veces (aviso + prosa).
         clean = _una_sola_negativa_en_prosa(clean)
+        # «(+1 presentación más)» necesita opciones encima.
+        clean = _sin_sobrantes_huerfanos(clean)
         # Anunciar una lista que no viene es contradecirse en dos líneas.
         clean = _sin_promesa_sin_lista(clean)
         # Si ya se agregó al carrito, nada de dudas sobre el producto…
@@ -8026,6 +8028,29 @@ def _una_sola_negativa_en_prosa(texto: str) -> str:
         return texto
     logger.info("respuesta: %d frase(s) repetían la negativa en prosa — se quitan", quitadas)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(quedan)).strip()
+
+
+def _sin_sobrantes_huerfanos(texto: str) -> str:
+    """«(+1 presentación más; dime si quieres verlas)» sin ninguna opción encima no dice nada.
+
+    Visto en producción (provider 36, 2026-12-19 14:14): el grupo de empagliflozina perdió sus
+    líneas y quedó el aviso de dosis más el «(+1 presentación más)» colgando.
+    """
+    if not texto or "presentación más" not in texto and "presentaciones más" not in texto:
+        return texto
+    lineas = texto.splitlines()
+    fuera: set[int] = set()
+    for i, ln in enumerate(lineas):
+        if not re.match(r"^\s*\(\+\d+", ln):
+            continue
+        if not any("💊" in lineas[j] for j in range(max(0, i - 4), i)):
+            fuera.add(i)
+    if not fuera:
+        return texto
+    logger.info("respuesta: %d línea(s) de «+N presentaciones» sin opciones — se quitan", len(fuera))
+    return re.sub(
+        r"\n{3,}", "\n\n", "\n".join(ln for i, ln in enumerate(lineas) if i not in fuera)
+    ).strip()
 
 
 def _sin_promesa_sin_lista(texto: str) -> str:
