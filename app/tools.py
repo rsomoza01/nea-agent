@@ -1124,6 +1124,23 @@ def _limpiar_termino_medicamento(term: str) -> str:
     # La FRASE de indicación se quita ANTES de tokenizar: describe PARA QUÉ sirve el
     # medicamento, no CUÁL es. 'broxol tos seca' → 'broxol' (11 productos en vez de 3 basura).
     t_sin = _sin_frase_de_indicacion(t_sin)
+    # EL ENVASE Y LA CANTIDAD QUE PIDE EL CLIENTE NO SON EL NOMBRE. «Omeprazol 6 Blíster»,
+    # «Tadalafilo 5mg 1 caja 30 pastillas», «Olmesartan 40mg 1 Caja de 100 Pastillas»: el
+    # matcher hace AND y exigía «6», «1», «100 pastillas» en el título, así que devolvía cero.
+    # En una cotización de ocho medicamentos el agente declaró NO DISPONIBLES siete, con los
+    # siete en catálogo (provider 36, 2026-12-19 09:31).
+    t_sin = re.sub(
+        r"\b\d+\s*(?:bl[ií]ster(?:es)?|cajas?|pastillas?|tabletas?|comprimidos?|c[aá]psulas?|"
+        r"unidades?|frascos?|sobres?|ampollas?|tubos?|viales?|tiras?|"
+        r"caps?|tabs?|comp(?:rimidos?)?|grageas|ovulos|óvulos)\b",
+        " ",
+        t_sin,
+    )
+    t_sin = re.sub(
+        r"\b(?:bl[ií]ster(?:es)?|cajas?|pastillas?|unidades?|frascos?|sobres?|viales?)\b",
+        " ",
+        t_sin,
+    )
     # 'de la opción 9' / 'la número 3' son una REFERENCIA A LA LISTA, no una dosis: si el
     # '9' sobrevive, el catálogo recibe 'macrodantina vitamina c 9' y no encuentra nada.
     t_sin = re.sub(r"\b(?:opci[oó]n|opciones|n[uú]mero)\s+\d+", " ", t_sin)
