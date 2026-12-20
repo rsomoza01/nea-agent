@@ -301,6 +301,10 @@ _PALABRAS_FUNCIONALES = {
     # «Favor cotizar los siguientes medicamentos» / «requiere medicinas»: el aviso salió como
     # «⚠️ No tengo REQUIERE MEDICINAS» en una cotización de ocho (provider 36, 2026-12-19 14:04).
     "requiere", "requieren", "requerimos", "necesita", "necesitan", "medicinas", "medicamentos",
+    # CORTESÍA MAL ESCRITA: «Disculoa ese tambien lo tendras??» cotizó «⚠️ No tengo DISCULOA»
+    # (provider 36, 2026-12-19 09:32).
+    "disculoa", "disculpa", "disculpas", "disculpe", "disculpen", "disculpo", "disculparme",
+    "perdon", "perdón", "perdone", "perdona", "tendras", "tendrás", "tendre", "tendré",
     # REFERENCIAS DE LUGAR: no son fármacos. «En l antigua saas» / «De ka esquina» / «De unare» /
     # «Por el puentesito» se buscaron en el catálogo y el agente llegó a cotizar una faja
     # abdominal (provider 36, 2026-12-19 09:37).
@@ -1140,6 +1144,33 @@ def _es_otra_molecula(termino: str, titulo: str) -> bool:
     return False
 
 
+_RE_POSOLOGIA = re.compile(
+    r"\b(?:"
+    # «una cápsula cada 12 horas», «1 tableta cada 8 h»
+    r"(?:una?|1|dos|tres|media)\s*(?:c[aá]psulas?|tabletas?|comprimidos?|pastillas?|gotas?|"
+    r"sobres?|ampollas?|unidad(?:es)?|aplicaciones?)\s*(?:cada|por|al)\s*"
+    r"(?:\d+\s*(?:horas?|hrs?|h|d[ií]as?|semanas?|meses?)|d[ií]a|noche|ma[nñ]ana)"
+    r"|cada\s*\d+\s*(?:horas?|hrs?|h)\b"
+    r"|(?:por|durante|en)\s*\d+\s*(?:d[ií]as?|semanas?|mes(?:es)?|a[nñ]os?)\b"
+    r"|\d+\s*(?:veces?)\s*(?:al|por)\s*d[ií]a"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _sin_posologia(texto: str) -> str:
+    """Quita la POSOLOGÍA de la receta: «una cápsula cada 12 horas por 3 meses».
+
+    Caso real (provider 36, 2026-12-19 09:32): «Progyn v capsula, una capsula cada 12 horas por
+    3 meses» → el aviso salió con «No disponibles en el catálogo: CAPSULA CADA 12 HORAS, 3 MESES»
+    además de cotizar PROGIN-V. La indicación de cómo tomarlo no es un medicamento.
+    """
+    if not texto:
+        return texto
+    limpio = _RE_POSOLOGIA.sub(" ", texto)
+    return re.sub(r"[ \t]{2,}", " ", limpio)
+
+
 def _sin_envase(texto: str) -> str:
     """Quita «6 Blíster», «1 caja 30 pastillas», «100 unidades» del texto del cliente.
 
@@ -1191,6 +1222,7 @@ def _limpiar_termino_medicamento(term: str) -> str:
     # La FRASE de indicación se quita ANTES de tokenizar: describe PARA QUÉ sirve el
     # medicamento, no CUÁL es. 'broxol tos seca' → 'broxol' (11 productos en vez de 3 basura).
     t_sin = _sin_frase_de_indicacion(t_sin)
+    t_sin = _sin_posologia(t_sin)
     # EL ENVASE Y LA CANTIDAD QUE PIDE EL CLIENTE NO SON EL NOMBRE. «Omeprazol 6 Blíster»,
     # «Tadalafilo 5mg 1 caja 30 pastillas», «Olmesartan 40mg 1 Caja de 100 Pastillas»: el
     # matcher hace AND y exigía «6», «1», «100 pastillas» en el título, así que devolvía cero.
