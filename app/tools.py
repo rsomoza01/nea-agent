@@ -1152,7 +1152,9 @@ _RE_POSOLOGIA = re.compile(
     r"sobres?|ampollas?|unidad(?:es)?|aplicaciones?)\s*(?:cada|por|al)\s*"
     r"(?:\d+\s*(?:horas?|hrs?|h|d[ií]as?|semanas?|meses?)|d[ií]a|noche|ma[nñ]ana)"
     r"|cada\s*\d+\s*(?:horas?|hrs?|h)\b"
-    r"|(?:por|durante|en)\s*\d+\s*(?:d[ií]as?|semanas?|mes(?:es)?|a[nñ]os?)\b"
+    # La preposición es opcional: «capsula cada 12 horas 3 meses» (sin «por») dejaba «3 meses»
+    # suelto y el agente lo cotizaba como medicamento.
+    r"|(?:por|durante|en)?\s*\d+\s*(?:d[ií]as?|semanas?|mes(?:es)?|a[nñ]os?)\b"
     r"|\d+\s*(?:veces?)\s*(?:al|por)\s*d[ií]a"
     r")\b",
     re.IGNORECASE,
@@ -4471,6 +4473,26 @@ class ToolRuntime:
         # tal cual tres veces en el mismo turno, 3.5 s cada una, y cada variante era un cache
         # miss. Se quitan las palabras de relleno del PRINCIPIO (solo del principio: «gotas
         # del carmen» no se toca).
+        # «capsula cada 12 horas», «3 meses»: es la POSOLOGÍA, no un producto. Sin esto el
+        # aviso salía como «No disponibles en el catálogo: CAPSULA CADA 12 HORAS, 3 MESES»
+        # (provider 36, 2026-12-19 09:32).
+        if re.fullmatch(
+            r"\s*(?:\d+\s*)?(?:c[aá]psulas?|tabletas?|comprimidos?|pastillas?|gotas?|sobres?|"
+            r"ampollas?|unidades?|d[ií]as?|semanas?|mes(?:es)?|a[nñ]os?|horas?|veces)\s*\d*\s*",
+            _normalizar_tildes(nombre.lower()),
+        ):
+            logger.info(
+                "buscar_medicamento: '%s' es una POSOLOGÍA, no un medicamento — no se busca",
+                nombre,
+            )
+            return {
+                "ok": False,
+                "error": "no_es_consulta_de_catalogo",
+                "detalle": (
+                    "Eso es la posología (cómo tomarlo) o el tiempo del tratamiento, no un "
+                    "medicamento. No lo busques ni lo anuncies como no disponible."
+                ),
+            }
         if getattr(self, "es_pregunta_de_ubicacion", False):
             logger.info(
                 "buscar_medicamento: '%s' — el cliente pregunta por la UBICACIÓN, no por un "
