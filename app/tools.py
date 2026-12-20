@@ -1147,7 +1147,8 @@ def _es_otra_molecula(termino: str, titulo: str) -> bool:
 _RE_POSOLOGIA = re.compile(
     r"\b(?:"
     # «una cápsula cada 12 horas», «1 tableta cada 8 h»
-    r"(?:una?|1|dos|tres|media)\s*(?:c[aá]psulas?|tabletas?|comprimidos?|pastillas?|gotas?|"
+    r"(?:(?:una?|1|dos|tres|media)\s*)?"
+    r"(?:c[aá]psulas?|tabletas?|comprimidos?|pastillas?|gotas?|"
     r"sobres?|ampollas?|unidad(?:es)?|aplicaciones?)\s*(?:cada|por|al)\s*"
     r"(?:\d+\s*(?:horas?|hrs?|h|d[ií]as?|semanas?|meses?)|d[ií]a|noche|ma[nñ]ana)"
     r"|cada\s*\d+\s*(?:horas?|hrs?|h)\b"

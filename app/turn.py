@@ -11774,6 +11774,10 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
         out_vinetas = _medicamentos_enumerados(texto)
         if len(out_vinetas) >= 2:
             return out_vinetas
+    # LA POSOLOGÍA, FUERA ANTES DE TROCEAR: «una capsula cada 12 horas por 3 meses» dejaba los
+    # trozos «3 meses» y «capsula cada 12 horas» como medicamentos (provider 36, 2026-12-19
+    # 09:32: «⚠️ No disponibles: CAPSULA CADA 12 HORAS, 3 MESES»).
+    texto = _sin_posologia(_sin_envase(texto))
     trozos: list[str] = []
     ultimo = 0
     for m in _RE_CORTE_ITEM.finditer(texto):
