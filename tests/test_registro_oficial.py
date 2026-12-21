@@ -44,7 +44,8 @@ def test_resuelve_el_principio_activo_y_la_dosis_que_falta():
     )
     assert "SACUBITRILO" in bloque and "VALSARTAN" in bloque
     assert "24.3 mg" in bloque
-    assert "De 50 mg NO hay" in bloque
+    assert "50 mg — NO está" in bloque
+    assert 'Frase EXACTA' in bloque
     assert "NUNCA cambies el principio activo" in bloque
 
 

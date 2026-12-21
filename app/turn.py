@@ -9780,22 +9780,30 @@ async def _bloque_registro_oficial(
             continue
         dosis_ref = info.get("dosis") or ""
         por_dosis = (info.get("presentaciones") or {}).get("porDosis") or {}
+        pa_txt = ", ".join(p.upper() for p in pas)
         lineas.append(
-            f'- «{term.upper()}» es {", ".join(p.upper() for p in pas)}'
+            f'- «{term.upper()}» es {pa_txt}'
             + (f" (presentación registrada: {dosis_ref})" if dosis_ref else "")
             + "."
         )
+        pedida = _extraer_dosis(term)
         if por_dosis:
             disponibles = ", ".join(sorted(por_dosis))
-            lineas.append(
-                f"  En el inventario de ESTA farmacia ese principio activo está en: "
-                f"{disponibles}."
-            )
-            pedida = _extraer_dosis(term)
-            if pedida and not any(
+            lineas.append(f"  Dosis que HAY en esta farmacia: {disponibles}.")
+            falta = bool(pedida) and not any(
                 pedida.replace(" ", "") == d.replace(" ", "") for d in por_dosis
-            ):
-                lineas.append(f"  De {pedida} NO hay: dilo.")
+            )
+            if falta:
+                lineas.append(f"  Dosis que pidió el cliente: {pedida} — NO está.")
+            # FRASE PARA COPIAR. El modelo, con los datos sueltos, mezclaba el aviso y la
+            # lista de dosis y salía «No tengo de 50 mg.3 mg, 26 mg…» (truncado, dos veces
+            # en tres corridas). Una frase cerrada la copia tal cual.
+            _frase = f"No tengo {term.upper()}. Es {pa_txt.lower()}"
+            if falta:
+                _frase += f"; de {pedida.lower()} no hay, y de eso tengo en {disponibles}"
+            else:
+                _frase += f"; de eso tengo en {disponibles}"
+            lineas.append(f'  Frase EXACTA para empezar (cópiala tal cual): "{_frase}."')
         lineas.append(
             "  NUNCA cambies el principio activo por otro ni inventes una marca equivalente."
         )
