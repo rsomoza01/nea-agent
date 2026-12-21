@@ -504,6 +504,31 @@ async def run_turn(
             await _send(ctx, conv.id, str(crm_conv_id), texto_pagos)
             await ctx.store.add_message(conv.id, "assistant", texto_pagos)
             return
+    # ── REGISTRO OFICIAL + PRE-VUELO (antes del prompt y antes del modelo) ──────────────
+    #
+    # Se resuelve qué pidió el cliente contra `medicamentos_inhrr`. Y si es una marca que la
+    # farmacia NO tiene pero cuyo principio activo SÍ, la respuesta se compone aquí y se envía
+    # sin llegar al bucle de herramientas: el modelo no elige el camino y deja de variar entre
+    # corridas idénticas (provider 36, «tienen Neblum de 50 mg», 2026-12-21).
+    _datos_registro: list[dict] = []
+    if farmacia:
+        try:
+            _datos_registro = await _resolver_registro(ctx, provider_id, user_text or "")
+        except Exception:  # noqa: BLE001
+            logger.warning("registro oficial: no se pudo resolver", exc_info=True)
+            _datos_registro = []
+        if _datos_registro:
+            try:
+                _prevuelo = await _prevuelo_principio_activo(
+                    ctx, provider_id, user_text or "", _datos_registro
+                )
+            except Exception:  # noqa: BLE001 — el pre-vuelo nunca rompe el turno
+                logger.warning("pre-vuelo: falló, se sigue el camino normal", exc_info=True)
+                _prevuelo = ""
+            if _prevuelo:
+                await _send(ctx, conv.id, str(crm_conv_id), _prevuelo)
+                await ctx.store.add_message(conv.id, "assistant", _prevuelo)
+                return
     system = build_system_prompt(
         profile=profile,
         context=context,
@@ -521,12 +546,12 @@ async def run_turn(
         system = system + "\n\n" + _FARMACIA_BLOCK
         # LO QUE PIDIÓ EL CLIENTE, RESUELTO ANTES DEL PROMPT: el modelo recibe qué es
         # (principio activo) y qué hay de eso en el inventario, en vez de adivinarlo.
-        try:
-            _registro = await _bloque_registro_oficial(ctx, provider_id, user_text or "")
-        except Exception:  # noqa: BLE001 — el prompt nunca se cae por el registro
-            logger.warning("registro oficial: no se pudo resolver", exc_info=True)
-            _registro = ""
+        _registro = _bloque_desde_registro(_datos_registro)
         if _registro:
+            logger.info(
+                "registro oficial: %d término(s) resuelto(s) inyectado(s) en el prompt",
+                len(_datos_registro),
+            )
             system = system + "\n\n" + _registro
 
     # --- Resumen de estado determinista (anti-deriva) ---------------------
@@ -9768,9 +9793,9 @@ def _parece_consulta_medicamento(texto: str) -> bool:
     return _parece_nombre_producto(texto)
 
 
-async def _bloque_registro_oficial(
+async def _resolver_registro(
     ctx: object, provider_id: str, user_text: str
-) -> str:
+) -> list[dict]:
     """Resuelve el medicamento que pidió el cliente contra `medicamentos_inhrr`.
 
     EL PROBLEMA QUE CIERRA. El término de búsqueda lo elige el modelo, y con una MARCA que la
@@ -9787,7 +9812,7 @@ async def _bloque_registro_oficial(
             user_text or ""
         )
     except Exception:  # noqa: BLE001 — nunca romper el turno por esto
-        return ""
+        return []
     if not terminos:
         # FALLBACK: la enumeración no reconoce «tienen Neblum de 50 mg» como lista (no hay
         # comas ni viñetas). El limpiador de término sí saca «neblum 50 mg».
@@ -9805,7 +9830,7 @@ async def _bloque_registro_oficial(
         if limpio and limpio not in limpios:
             limpios.append(limpio)
     if not limpios:
-        return ""
+        return []
 
     async def _uno(term: str) -> tuple[str, dict]:
         try:
@@ -9814,20 +9839,38 @@ async def _bloque_registro_oficial(
             return term, {}
 
     pares = await asyncio.gather(*[_uno(t) for t in limpios])
-    lineas: list[str] = []
+    datos: list[dict] = []
     for term, info in pares:
         pas = [str(x) for x in (info.get("principioActivo") or []) if str(x).strip()]
         if not pas:
             continue
-        dosis_ref = info.get("dosis") or ""
-        por_dosis = (info.get("presentaciones") or {}).get("porDosis") or {}
+        datos.append(
+            {
+                "term": term,
+                "pas": pas,
+                "dosis_ref": info.get("dosis") or "",
+                "por_dosis": (info.get("presentaciones") or {}).get("porDosis") or {},
+                "pedida": _extraer_dosis(term),
+            }
+        )
+    return datos
+
+
+def _bloque_desde_registro(datos: list[dict]) -> str:
+    """El bloque que ve el modelo, a partir de lo que resolvió el registro."""
+    lineas: list[str] = []
+    for d in datos or []:
+        term = d["term"]
+        pas = d["pas"]
+        dosis_ref = d.get("dosis_ref") or ""
+        por_dosis = d.get("por_dosis") or {}
+        pedida = d.get("pedida") or ""
         pa_txt = ", ".join(p.upper() for p in pas)
         lineas.append(
             f'- «{term.upper()}» es {pa_txt}'
             + (f" (presentación registrada: {dosis_ref})" if dosis_ref else "")
             + "."
         )
-        pedida = _extraer_dosis(term)
         if por_dosis:
             # FORMATO VENEZOLANO: coma decimal. El endpoint devuelve «24.3 mg» y el mensaje
             # salía con punto («Lo tengo en: 24.3 mg»).
@@ -9854,11 +9897,98 @@ async def _bloque_registro_oficial(
         )
     if not lineas:
         return ""
-    logger.info("registro oficial: %d término(s) resuelto(s) antes del prompt", len(lineas))
     return (
         "REGISTRO OFICIAL DE MEDICAMENTOS (resuelto por el sistema con el registro sanitario; "
         "NO lo adivines ni lo contradigas):\n" + "\n".join(lineas)
     )
+
+
+def _aviso_de_la_sustitucion(d: dict) -> str:
+    """«No tengo NEBLUM 50 MG. Es SACUBITRILO, VALSARTAN; de 50 mg no hay, y de eso tengo en…»"""
+    pa_txt = ", ".join(p.upper() for p in d["pas"])
+    por_dosis = d.get("por_dosis") or {}
+    pedida = d.get("pedida") or ""
+    disponibles = ", ".join(
+        re.sub(r"(\d)\.(\d)", r"\1,\2", x) for x in sorted(por_dosis)
+    )
+    frase = f"⚠️ No tengo {d['term'].upper()}. Es {pa_txt}"
+    falta = bool(pedida) and not any(
+        pedida.replace(" ", "") == x.replace(" ", "") for x in por_dosis
+    )
+    if falta:
+        frase += f"; de {pedida.lower()} no hay"
+    if disponibles:
+        frase += f", y de eso tengo en {disponibles}"
+    return frase + ":"
+
+
+def _dedupe_por_nombre(products: list[dict]) -> list[dict]:
+    """Un producto por nombre (el catálogo repite títulos entre lotes)."""
+    vistos: set[str] = set()
+    salida: list[dict] = []
+    for p in products or []:
+        clave = str(p.get("producto") or p.get("nombre") or p.get("title") or "").strip().lower()
+        if clave and clave not in vistos:
+            vistos.add(clave)
+            salida.append(p)
+    return salida
+
+
+async def _prevuelo_principio_activo(
+    ctx: object, provider_id: str, user_text: str, datos: list[dict]
+) -> str:
+    """PRE-VUELO: si la marca no está pero el principio activo sí, responde el código.
+
+    Es el último escalón del problema. Aunque el registro ya se inyecta en el prompt, el
+    desenlace seguía dependiendo de por dónde decidiera buscar el modelo: tres corridas
+    idénticas dieron «no tengo, son cosas distintas» dos veces y una lista correcta (provider 36,
+    2026-12-21). Aquí, cuando hay UN medicamento, la marca no aparece en el catálogo y el registro
+    sí sabe qué principio activo es, la respuesta se compone y se envía ANTES del bucle de
+    herramientas: el modelo no llega a elegir.
+
+    Devuelve "" para seguir el camino normal (marca en catálogo, varios medicamentos, o el
+    registro no la conoce).
+    """
+    if len(datos) != 1 or not provider_id:
+        return ""
+    d = datos[0]
+    term = d["term"]
+    # ¿La MARCA está en el catálogo? Si está, manda el camino normal (precio y presentaciones
+    # de lo que pidió, sin sustituir nada).
+    try:
+        directa = await ctx.crm.get_products(provider_id, q=term, limit=20)
+    except Exception:  # noqa: BLE001
+        return ""
+    from app.relevancia import filtrar_relevantes
+
+    candidatos = _dedupe_por_nombre(directa.get("products") or [])
+    propias = filtrar_relevantes(term, candidatos, permitir_typo=False)
+    if propias:
+        logger.info("pre-vuelo: '%s' está en el catálogo — camino normal", term)
+        return ""
+    # El principio activo, buscado como lo titula el catálogo (con barra y sin ella).
+    consulta_pa = " ".join(d["pas"])
+    try:
+        por_pa = await ctx.crm.get_products(provider_id, q=consulta_pa, limit=20)
+    except Exception:  # noqa: BLE001
+        return ""
+    productos = filtrar_relevantes(
+        consulta_pa, _dedupe_por_nombre(por_pa.get("products") or []), permitir_typo=False
+    )
+    if not productos:
+        logger.info("pre-vuelo: '%s' → %s sin presentaciones en el catálogo", term, d["pas"])
+        return ""
+    lista = _formatear_lista_productos(productos, consulta_pa)
+    if "💊" not in lista:
+        return ""
+    texto = f"{_aviso_de_la_sustitucion(d)}\n\n{lista}".strip()
+    if "👉" not in texto:
+        texto = f"{texto}\n\n{MENSAJE_SUGERIDO_CARRITO}"
+    logger.info(
+        "PRE-VUELO principio activo: '%s' no está, es %s — %d presentación(es), respuesta "
+        "compuesta sin pasar por el modelo", term, d["pas"], lista.count("💊"),
+    )
+    return texto
 
 
 def _build_state_block(

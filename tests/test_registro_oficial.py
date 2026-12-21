@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.turn import _bloque_registro_oficial  # noqa: E402
+from app.turn import _aviso_de_la_sustitucion, _bloque_desde_registro, _resolver_registro  # noqa: E402
 
 
 class _Crm:
@@ -39,9 +39,10 @@ def test_resuelve_el_principio_activo_y_la_dosis_que_falta():
             "presentaciones": {"porDosis": {"24.3 mg": 3, "49 mg": 2}},
         }
     )
-    bloque = asyncio.run(
-        _bloque_registro_oficial(SimpleNamespace(crm=crm), "36", "tienen Neblum de 50 mg")
+    datos = asyncio.run(
+        _resolver_registro(SimpleNamespace(crm=crm), "36", "tienen Neblum de 50 mg")
     )
+    bloque = _bloque_desde_registro(datos)
     assert "SACUBITRILO" in bloque and "VALSARTAN" in bloque
     assert "24,3 mg" in bloque
     assert "50 mg — NO está" in bloque
@@ -51,16 +52,18 @@ def test_resuelve_el_principio_activo_y_la_dosis_que_falta():
 
 def test_sin_principio_activo_no_se_inventa_nada():
     crm = _Crm({"principioActivo": []})
-    bloque = asyncio.run(
-        _bloque_registro_oficial(SimpleNamespace(crm=crm), "36", "hola buenas tardes")
+    datos = asyncio.run(
+        _resolver_registro(SimpleNamespace(crm=crm), "36", "hola buenas tardes")
     )
+    bloque = _bloque_desde_registro(datos)
     assert bloque == ""
 
 
 def test_una_consulta_sin_medicamento_no_llama_al_registro():
     crm = _Crm({"principioActivo": ["x"]})
-    bloque = asyncio.run(
-        _bloque_registro_oficial(SimpleNamespace(crm=crm), "36", "buenas tardes, gracias")
+    datos = asyncio.run(
+        _resolver_registro(SimpleNamespace(crm=crm), "36", "buenas tardes, gracias")
     )
+    bloque = _bloque_desde_registro(datos)
     assert bloque == ""
     assert crm.llamadas == []
