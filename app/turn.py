@@ -2503,8 +2503,14 @@ async def _tool_loop(
                 try:
                     _rec = await ctx.store.recent_messages(runtime._conv.id, 4)
                     for _m in reversed(_rec or []):
-                        if str(getattr(_m, "role", "")) == "assistant":
-                            _ultimo_bot = str(getattr(_m, "content", "") or "")
+                        _rol = (
+                            _m.get("role") if isinstance(_m, dict) else getattr(_m, "role", "")
+                        )
+                        if str(_rol) == "assistant":
+                            _ultimo_bot = str(
+                                _m.get("content") if isinstance(_m, dict)
+                                else getattr(_m, "content", "")
+                            ) or ""
                             break
                 except Exception:  # noqa: BLE001
                     _ultimo_bot = ""
