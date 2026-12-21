@@ -6686,6 +6686,31 @@ class ToolRuntime:
                 _dedupe_por_nombre(_d_pa.get("products") or []),
                 permitir_typo=not es_alias,
             )
+            # EL CATÁLOGO TITULA «SACUBITRILO/VALSARTAN» CON BARRA y la consulta por texto
+            # hace AND de las palabras: «valsartan sacubitrilo» devuelve CERO. Se reintenta
+            # token por token y se unen los resultados.
+            if not _prods_pa:
+                for _tok in _pa_eq[:2]:
+                    try:
+                        _d_tok = await self._ctx.crm.get_products(
+                            self._provider_id, q=_tok, limit=20
+                        )
+                    except Exception:  # noqa: BLE001
+                        continue
+                    _cand_tok = filtrar_relevantes(
+                        _tok, _dedupe_por_nombre(_d_tok.get("products") or []),
+                        permitir_typo=not es_alias,
+                    )
+                    # Solo sirve si el producto nombra TAMBIÉN el otro componente: si no,
+                    # se ofrecería valsartán suelto como si fuera la combinación.
+                    for p in _cand_tok:
+                        _titulo_p = _normalizar_tildes(
+                            str(p.get("producto") or p.get("nombre") or "").lower()
+                        )
+                        if all(
+                            _normalizar_tildes(x) in _titulo_p for x in _pa_eq if len(x) >= 4
+                        ) and p not in _prods_pa:
+                            _prods_pa.append(p)
             if _prods_pa:
                 _dosis_disp = ", ".join(
                     sorted(_por_dosis, key=lambda k: float(str(k).split()[0] or 0))
