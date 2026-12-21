@@ -43,7 +43,7 @@ def test_resuelve_el_principio_activo_y_la_dosis_que_falta():
         _bloque_registro_oficial(SimpleNamespace(crm=crm), "36", "tienen Neblum de 50 mg")
     )
     assert "SACUBITRILO" in bloque and "VALSARTAN" in bloque
-    assert "24.3 mg" in bloque
+    assert "24,3 mg" in bloque
     assert "50 mg — NO está" in bloque
     assert 'Frase EXACTA' in bloque
     assert "NUNCA cambies el principio activo" in bloque
