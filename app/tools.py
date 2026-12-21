@@ -6712,9 +6712,15 @@ class ToolRuntime:
                         ) and p not in _prods_pa:
                             _prods_pa.append(p)
             if _prods_pa:
-                _dosis_disp = ", ".join(
-                    sorted(_por_dosis, key=lambda k: float(str(k).split()[0] or 0))
-                )
+                def _orden_dosis(clave: str) -> float:
+                    """«24.3 mg» → 24.3; «sin dosis» → al final. `float("sin")` reventaba el
+                    turno ENTERO (silencio para el cliente, medido 2026-12-21 14:48)."""
+                    try:
+                        return float(str(clave).split()[0].replace(",", "."))
+                    except (ValueError, IndexError):
+                        return 1e9
+
+                _dosis_disp = ", ".join(sorted(_por_dosis, key=_orden_dosis))
                 self.principio_activo_resuelto = _pa_eq
                 self.sustitucion_pa = (
                     f"⚠️ No tengo {nombre.strip().upper()}. Es {', '.join(_pa_eq).upper()}; "
