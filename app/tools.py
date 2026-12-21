@@ -5297,6 +5297,56 @@ class ToolRuntime:
                 self.last_term = nombre
                 es_alias = False
 
+        # ── RESCATE POR PRINCIPIO ACTIVO, TEMPRANO ──────────────────────────────────────
+        #
+        # Va ANTES de los reintentos caros. Antes estaba al final de la cadena y cuando
+        # llegaba ya no quedaba presupuesto: el registro oficial NUNCA se consultaba y el
+        # log decía «sin rescates (consulta de varios medicamentos)» con una sola marca en
+        # el mensaje («Muy buenas dias, tienen Neblum de 50 mg», provider 36, 2026-12-21).
+        #
+        # Es UNA llamada barata: si lo que escribió el cliente es una MARCA, el registro
+        # dice de qué principio activo es (NEBLUM → sacubitrilo/valsartán).
+        if (
+            not products
+            and self._provider_id
+            and not getattr(self, "principio_activo_resuelto", None)
+        ):
+            try:
+                _eq_temprano = await self._ctx.crm.get_equivalente(
+                    self._provider_id, nombre
+                )
+            except Exception:  # noqa: BLE001 — el rescate nunca rompe la búsqueda
+                _eq_temprano = {}
+            _pa_temprano = [
+                str(x) for x in (_eq_temprano.get("principioActivo") or []) if str(x).strip()
+            ]
+            if _pa_temprano:
+                _consulta_pa = " ".join(_pa_temprano)
+                try:
+                    _d_pa = await self._ctx.crm.get_products(
+                        self._provider_id, q=_consulta_pa, limit=20
+                    )
+                except Exception:  # noqa: BLE001
+                    _d_pa = {}
+                _prods_pa = filtrar_relevantes(
+                    _consulta_pa,
+                    _dedupe_por_nombre(_d_pa.get("products") or []),
+                    permitir_typo=False,
+                )
+                if _prods_pa:
+                    logger.info(
+                        "principio activo (temprano): '%s' es %s en el registro — %d "
+                        "producto(s) de eso en el catálogo",
+                        nombre, _pa_temprano, len(_prods_pa),
+                    )
+                    products = _prods_pa
+                    data = _d_pa
+                    self.principio_activo_resuelto = _pa_temprano
+                    self.last_term = _consulta_pa
+                    self.sustitucion_pa = (
+                        f"⚠️ No tengo {nombre.strip().upper()}. "
+                        f"Es {', '.join(_pa_temprano).upper()}; de eso tengo:"
+                    )
         # REINTENTO POR EL FÁRMACO CABEZA (cliente): la frase completa no trajo el
         # fármaco al catálogo (el motor matchea TODOS los tokens). Se aísla el
         # primer token con cuerpo de fármaco y se re-filtra con el término original.
