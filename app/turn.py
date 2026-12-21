@@ -504,6 +504,27 @@ async def run_turn(
             await _send(ctx, conv.id, str(crm_conv_id), texto_pagos)
             await ctx.store.add_message(conv.id, "assistant", texto_pagos)
             return
+    # --- Backstop: HORARIO del tenant --------------------------------------
+    #
+    # «Que horario tienen hoy?» buscó HORARIO HOY en el catálogo y el cliente recibió
+    # «⚠️ No tengo HORARIO HOY. No te ofrezco otro medicamento parecido…» (provider 36,
+    # 2026-12-21 08:42). El horario está cargado en el CRM; se cita tal cual.
+    if farmacia and _pregunta_por_horario(user_text):
+        try:
+            datos_h = await ctx.crm.get_providers(provider_id)
+            info_h = (datos_h or {}).get("provider") or datos_h or {}
+            horario = str(info_h.get("hours") or "").strip()
+            direccion = str(info_h.get("address") or "").strip()
+        except Exception:
+            logger.warning("guard horario: el CRM no respondió", exc_info=True)
+            horario, direccion = "", ""
+        if horario:
+            logger.info("guard horario: respondo con el del tenant %s", provider_id)
+            texto_h = _respuesta_horario(horario, direccion)
+            await _send(ctx, conv.id, str(crm_conv_id), texto_h)
+            await ctx.store.add_message(conv.id, "assistant", texto_h)
+            return
+
     # ── REGISTRO OFICIAL + PRE-VUELO (antes del prompt y antes del modelo) ──────────────
     #
     # Se resuelve qué pidió el cliente contra `medicamentos_inhrr`. Y si es una marca que la
@@ -2474,13 +2495,22 @@ async def _tool_loop(
             # viene vacío por el TTL. Exigir además `opciones_frescas` dejaba el saludo
             # genérico cuando `last_options_at` no estaba persistido.
             if _opciones_vivas:
+                # Si el turno anterior ya fue «¡Hola de nuevo! Sigo con lo que te mostré», no se
+                # repite igual: el cliente saluda dos veces y se queda en bucle.
+                _ultimo_bot = ""
+                for _m in reversed(messages or []):
+                    if str(_m.get("role")) == "assistant":
+                        _ultimo_bot = str(_m.get("content") or "")
+                        break
+                _repite = _ultimo_bot.strip().startswith("¡Hola de nuevo!")
                 logger.info(
-                    "saludo suelto: hay %d opción(es) recién mostradas — se retoman",
+                    "saludo suelto: hay %d opción(es) recién mostradas — se retoman%s",
                     len(_opciones_vivas),
+                    " (ya se saludó igual en el turno anterior)" if _repite else "",
                 )
                 await _send(
                     ctx, runtime._conv.id, runtime._crm_conv_id,
-                    MENSAJE_SALUDO_CON_OPCIONES,
+                    MENSAJE_SALUDO_OTRA_VEZ if _repite else MENSAJE_SALUDO_CON_OPCIONES,
                 )
             else:
                 await _send(
@@ -5911,6 +5941,16 @@ MENSAJE_SALUDO_CON_OPCIONES = (
     "¡Hola de nuevo! 👋 Sigo con lo que te mostré.\n\n"
     "Dime si quieres alguna de esas opciones (por ejemplo «2 cajas de la opción 1») "
     "o si buscas otro medicamento."
+)
+
+# SEGUNDO saludo seguido, sin que el cliente haya elegido nada. Repetir el mismo párrafo tal cual
+# deja al cliente en bucle («Buenos días.» → «¡Hola de nuevo! Sigo con lo que te mostré.» →
+# «Buenos días.» → lo mismo, provider 36, 2026-12-21 08:41-08:42). Se contesta distinto y se le
+# pone delante la acción concreta.
+MENSAJE_SALUDO_OTRA_VEZ = (
+    "Aquí sigo 😊 Por si se perdió la lista: las opciones que te mostré siguen disponibles.\n\n"
+    "Escríbeme «2 cajas de la opción 1» (o el número que quieras) y te lo dejo en el pedido, "
+    "o dime el nombre de otro medicamento y lo busco."
 )
 
 
@@ -13403,6 +13443,41 @@ def _pregunta_formas_de_pago(texto: str) -> bool:
     """
     limpio = _normalizar_tildes((texto or "").lower())
     return bool(_RE_FORMAS_DE_PAGO.search(limpio))
+
+
+_RE_PREGUNTA_HORARIO = re.compile(
+    r"\b(?:horarios?|"
+    r"a\s+qu[eé]\s+horas?|"
+    r"hasta\s+qu[eé]\s+horas?|"
+    r"qu[eé]\s+horas?\s+(?:abren|cierran|atienden|tienen)|"
+    r"(?:abren|abre|cierran|cierra|atienden)\s+(?:hoy|ahora|manana|luego|despues)\b|"
+    r"(?:est[aá]n?|est[aá])\s+(?:abiertos?|cerrados?)|"
+    r"abiertos?\s+(?:hoy|ahora)|cerrados?\s+(?:hoy|ahora))\b",
+    re.IGNORECASE,
+)
+
+
+def _pregunta_por_horario(texto: str) -> bool:
+    """¿El cliente pregunta el HORARIO de la farmacia? (no es una consulta de catálogo)"""
+    t = _normalizar_tildes((texto or "").lower())
+    if not t or len(t.split()) > 12:
+        return False
+    if _RE_PREGUNTA_HORARIO.search(t):
+        return True
+    # «abre»/«cierra» sueltos pueden ser de un envase («el envase no abre fácil»): solo cuentan
+    # si el mensaje pregunta por horas o por hoy/ahora.
+    if re.search(r"\b(?:abren|abre|cierran|cierra|atienden)\b", t):
+        return bool(re.search(r"\b(?:hora|horas|hoy|ahora)\b|\?", t))
+    return False
+
+
+def _respuesta_horario(horario: str, direccion: str = "") -> str:
+    """El horario del tenant, tal como lo cargó el dueño."""
+    lineas = (horario or "").replace("\\n", "\n").strip()
+    texto = f"¡Claro! Este es nuestro horario 🕐\n\n{lineas}"
+    if direccion:
+        texto += f"\n\nEstamos en {direccion.strip().rstrip('.')}."
+    return texto + "\n\n¿Te ayudo con algo más?"
 
 
 def _respuesta_formas_de_pago(pagos: str) -> str:
