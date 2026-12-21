@@ -3300,9 +3300,26 @@ async def _tool_loop(
                             len(piezas_audio), piezas_audio[:5],
                         )
                         medicamentos = piezas_audio
+                # GATE AMPLIADO: una lista en UNA línea sin comas, sin viñetas y sin puntos
+                # separadores tampoco «parece» una lista para `_parece_lista_medicamentos`, y
+                # entonces TODO el backstop multi-medicamento se saltaba.
+                #
+                # Caso real (provider 36, 2026-12-21 08:19): «Buenos días amiga cuánto tiene
+                # disponible esto medicamento calcort de 6mg eterobic 60 MG colchicina de 5 mg
+                # metformina de 500 MG Omega 3.6.9. gilbenclamida de 5mg» — seis medicamentos
+                # que el troceador por dosis sí separaba, pero el gate decía que no era lista y
+                # el cliente recibió UNA respuesta (colchicina) y luego otra sola (glibenclamida).
+                _por_dosis_gate = (
+                    _medicamentos_por_dosis(contenido_cliente)
+                    if contenido_cliente
+                    else []
+                )
                 if (
                     not medicamentos
-                    and _parece_lista_medicamentos(contenido_cliente)
+                    and (
+                        _parece_lista_medicamentos(contenido_cliente)
+                        or len(_por_dosis_gate) >= 2
+                    )
                 ):
                     # El troceado por LÍNEAS no sirve cuando la enumeración va en UNA
                     # línea con comas o 'y' ("precio de valsartan e hidroclorotiazida y
@@ -3333,7 +3350,9 @@ async def _tool_loop(
                     if len(medicamentos) < 2:
                         # LISTA EN UNA SOLA LÍNEA sin comas: cada ítem acaba en su dosis o
                         # en su forma («… de 16mgr», «… en ampolla endovenoso»).
-                        por_dosis = _medicamentos_por_dosis(contenido_cliente)
+                        por_dosis = _por_dosis_gate or _medicamentos_por_dosis(
+                            contenido_cliente
+                        )
                         if len(por_dosis) >= 2:
                             logger.info(
                                 "backstop lista (una línea, por dosis): %d medicamento(s) — %s",
@@ -12231,6 +12250,40 @@ _RE_CORTE_ITEM = re.compile(
 )
 
 
+_RE_SOLO_LETRAS = re.compile(r"[a-záéíóúñü]{4,}")
+
+
+def _separar_dos_nombres(trozo: str) -> list[str]:
+    """Parte un trozo que lleva DOS nombres separados solo por cifras.
+
+    «Omega 3.6.9. gilbenclamida de 5mg» → ['Omega 3.6.9.', 'gilbenclamida de 5mg']
+
+    El troceador corta antes de cada DOSIS, así que un complemento cuyo nombre acaba en números
+    («Omega 3.6.9») se lleva pegado el medicamento siguiente (provider 36, 2026-12-21 08:19).
+    Solo se parte cuando entre el primer nombre y el segundo hay CIFRAS: «acido folico 10 mg» o
+    «sacarato de hierro 100 mg» no se tocan.
+    """
+    toks = (trozo or "").split()
+    if len(toks) < 3:
+        return [trozo]
+    nombres = [
+        i
+        for i, w in enumerate(toks)
+        if _RE_SOLO_LETRAS.fullmatch(w.lower())
+        and w.lower() not in _PRESENTACION
+        and not _es_forma_farmaceutica(w.lower())
+        and w.lower() not in _MULETILLAS_T
+    ]
+    if len(nombres) < 2:
+        return [trozo]
+    i1, i2 = nombres[0], nombres[1]
+    if i2 <= i1 + 1:
+        return [trozo]
+    if not any(re.search(r"\d", t) for t in toks[i1 + 1 : i2]):
+        return [trozo]
+    return [" ".join(toks[:i2]), " ".join(toks[i2:])]
+
+
 def _medicamentos_por_dosis(texto: str) -> list[str]:
     """Medicamentos de una lista escrita en UNA línea, sin comas ni saltos de línea.
 
@@ -12290,7 +12343,17 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
             trozo,
             re.IGNORECASE,
         )
-        de = _parsear_medicamentos_receta(limpio)
+        _partes = _separar_dos_nombres(limpio)
+        de = _parsear_medicamentos_receta(_partes[0])
+        if len(_partes) > 1:
+            # El segundo nombre es un medicamento APARTE, con su propia dosis.
+            _de2 = _parsear_medicamentos_receta(_partes[1]) or [
+                _limpiar_termino_medicamento(_partes[1]) or _partes[1]
+            ]
+            de = list(de) + [x for x in _de2 if x]
+            logger.info(
+                "troceo por dosis: dos nombres en un trozo — %r + %r", _partes[0], _partes[1]
+            )
         if not de:
             cand = _limpiar_termino_medicamento(limpio) or limpio
             cand = _extraer_termino_medicamento(cand) or cand
