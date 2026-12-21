@@ -4658,6 +4658,49 @@ class ToolRuntime:
         #
         # Si el término que ESCRIBIÓ el cliente resuelve principio activo en `medicamentos_inhrr`,
         # se busca por ESE y no por lo que adivinó el modelo.
+        # EL TÉRMINO QUE BUSCA EL MODELO TIENE QUE SER EL QUE ESCRIBIÓ EL CLIENTE.
+        #
+        # El modelo llama la herramienta por su cuenta con «nebivolol» cuando el cliente
+        # escribió «Neblum» (dos corridas seguidas de la misma consulta: una acertó y otra
+        # cotizó nebivolol). Aquí no hay inferencia de la capa que corregir: el término
+        # simplemente no comparte NI UNA palabra con el mensaje del cliente, y el registro
+        # sí sabe qué es «Neblum». Se busca por el principio activo oficial.
+        _texto_cli = str(getattr(self, "texto_cliente", "") or "")
+        if (
+            self._provider_id
+            and _texto_cli
+            and not getattr(self, "principio_activo_resuelto", None)
+        ):
+            _palabras_cli = {
+                w
+                for w in _normalizar_tildes(_texto_cli.lower()).split()
+                if len(w) >= 4 and not re.search(r"\d", w)
+            }
+            _palabras_buscadas = {
+                w
+                for w in _normalizar_tildes(nombre.lower()).split()
+                if len(w) >= 4 and not re.search(r"\d", w)
+            }
+            if _palabras_cli and _palabras_buscadas and not (_palabras_cli & _palabras_buscadas):
+                try:
+                    _eq_cli = await self._ctx.crm.get_equivalente(
+                        self._provider_id, _texto_cli[:120]
+                    )
+                except Exception:  # noqa: BLE001
+                    _eq_cli = {}
+                _pa_cli = [
+                    str(x) for x in (_eq_cli.get("principioActivo") or []) if str(x).strip()
+                ]
+                if _pa_cli:
+                    _por_pa_cli = " ".join(_pa_cli)
+                    logger.info(
+                        "buscar_medicamento: el modelo buscó '%s', que no es nada de lo que "
+                        "escribió el cliente (%s) — se busca por el principio activo del "
+                        "registro: %s", nombre, _texto_cli[:60], _por_pa_cli,
+                    )
+                    nombre = _por_pa_cli
+                    args = {**args, "nombre": _por_pa_cli}
+                    self.principio_activo_resuelto = _pa_cli
         if _inferido and _inferido != _nombre_escrito and self._provider_id:
             try:
                 _eq_inf = await self._ctx.crm.get_equivalente(
