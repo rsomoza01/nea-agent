@@ -5720,7 +5720,7 @@ class ToolRuntime:
                 # ejecutarse, así que el aviso se fija aquí. Sin esto el encabezado salía
                 # «ACIDO» (la primera palabra del producto sustituto) en vez de «ASAPROL»
                 # (provider 36, 2026-12-12 18:41).
-                if getattr(self, "principio_activo_resuelto", None):
+                if getattr(self, "principio_activo_resuelto", None) and not self.sustitucion_pa:
                     # MISMO PRINCIPIO ACTIVO NO ES «EQUIVALENTE».
                     #
                     # Si lo que hay es de OTRA MARCA, se dice tal cual: mismo principio
@@ -6664,6 +6664,43 @@ class ToolRuntime:
             logger.warning("principio activo: endpoint equivalente falló (%s)", exc)
             eq = {}
         alternativas_oficiales = self._normalizar_equivalentes(eq)
+        # ── LA DOSIS PEDIDA NO ESTÁ, PERO EL FÁRMACO SÍ ────────────────────────────────
+        #
+        # «tienen Neblum de 50 mg» (provider 36, 2026-12-19): el registro resuelve
+        # NEBLUM 50 → sacubitrilo/valsartán, y el cruce devuelve 0 alternativas porque
+        # NINGUNA es de 50 mg — pero hay 9 presentaciones de 24,3, 49, 97… mg. Sin esto el
+        # agente contestaba «no lo tengo / son cosas distintas» y el cliente se quedaba sin
+        # saber ni qué es NEBLUM ni qué hay.
+        _pa_eq = [str(x) for x in (eq.get("principioActivo") or []) if str(x).strip()]
+        _por_dosis = (eq.get("presentaciones") or {}).get("porDosis") or {}
+        if not alternativas_oficiales and _pa_eq and _por_dosis:
+            _consulta = " ".join(_pa_eq)
+            try:
+                _d_pa = await self._ctx.crm.get_products(
+                    self._provider_id, q=_consulta, limit=20
+                )
+            except Exception:  # noqa: BLE001
+                _d_pa = {}
+            _prods_pa = filtrar_relevantes(
+                _consulta,
+                _dedupe_por_nombre(_d_pa.get("products") or []),
+                permitir_typo=not es_alias,
+            )
+            if _prods_pa:
+                _dosis_disp = ", ".join(
+                    sorted(_por_dosis, key=lambda k: float(str(k).split()[0] or 0))
+                )
+                self.principio_activo_resuelto = _pa_eq
+                self.sustitucion_pa = (
+                    f"⚠️ No tengo {nombre.strip().upper()}. Es {', '.join(_pa_eq).upper()}; "
+                    f"de la dosis que pides no hay, y de eso tengo en: {_dosis_disp}:"
+                )
+                logger.info(
+                    "principio activo: '%s' → %s; la dosis pedida no está, se ofrecen %d "
+                    "presentación(es) en %s", nombre, _pa_eq, len(_prods_pa), _dosis_disp,
+                )
+                return _prods_pa
+
         if alternativas_oficiales:
             self.equivalente_match = (
                 (eq.get("alternativas") or [{}])[0].get("match")
