@@ -540,8 +540,15 @@ async def run_turn(
             _datos_registro = []
         if _datos_registro:
             try:
+                _meds_msg = _medicamentos_enumerados(user_text or "") or _medicamentos_por_dosis(
+                    user_text or ""
+                )
+            except Exception:  # noqa: BLE001
+                _meds_msg = []
+            try:
                 _prevuelo = await _prevuelo_principio_activo(
-                    ctx, provider_id, user_text or "", _datos_registro
+                    ctx, provider_id, user_text or "", _datos_registro,
+                    total_medicamentos=len(_meds_msg) or 1,
                 )
             except Exception:  # noqa: BLE001 — el pre-vuelo nunca rompe el turno
                 logger.warning("pre-vuelo: falló, se sigue el camino normal", exc_info=True)
@@ -10112,7 +10119,11 @@ def _dedupe_por_nombre(products: list[dict]) -> list[dict]:
 
 
 async def _prevuelo_principio_activo(
-    ctx: object, provider_id: str, user_text: str, datos: list[dict]
+    ctx: object,
+    provider_id: str,
+    user_text: str,
+    datos: list[dict],
+    total_medicamentos: int = 1,
 ) -> str:
     """PRE-VUELO: si la marca no está pero el principio activo sí, responde el código.
 
@@ -10126,7 +10137,11 @@ async def _prevuelo_principio_activo(
     Devuelve "" para seguir el camino normal (marca en catálogo, varios medicamentos, o el
     registro no la conoce).
     """
-    if len(datos) != 1 or not provider_id:
+    # UN SOLO medicamento EN EL MENSAJE, no «uno resuelto»: en una lista de seis el registro
+    # puede resolver la marca de uno solo y el pre-vuelo contestaba únicamente ese, dejando a los
+    # otros cinco sin precio (provider 36, 2026-12-21 21:08: calcort/eterobic/colchicina/
+    # metformina/omega/gilbenclamida → solo DEFLAZACORT).
+    if len(datos) != 1 or not provider_id or total_medicamentos != 1:
         return ""
     d = datos[0]
     term = d["term"]

@@ -100,3 +100,15 @@ def test_el_aviso_menciona_solo_las_dosis_de_las_opciones_mostradas():
     aviso = _aviso_de_la_sustitucion(datos, mostrados)
     assert "24,3/25,7 mg" in aviso and "49/51 mg" in aviso
     assert "97 mg" not in aviso
+
+
+def test_el_pre_vuelo_no_se_dispara_con_varios_medicamentos():
+    """Aunque el registro resuelva la marca de UNO, no puede contestar solo ese."""
+    crm = _Crm(por_marca=[], por_pa=SACU)
+    texto = asyncio.run(
+        _prevuelo_principio_activo(
+            SimpleNamespace(crm=crm), "36", "calcort 6mg metformina 500 mg", DATOS,
+            total_medicamentos=2,
+        )
+    )
+    assert texto == ""
