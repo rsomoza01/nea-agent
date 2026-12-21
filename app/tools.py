@@ -6300,7 +6300,12 @@ class ToolRuntime:
                     nombre_pedido, self.principio_activo_resuelto,
                 )
 
-        self.dosis_pedida_turno = _extraer_dosis(nombre_pedido) or ""
+        # SIN UNIDAD TAMBIÉN ES UNA DOSIS: «tienen eutirox de 100» no tiene «mcg» y se quedaba
+        # sin dosis, así que el backstop no avisaba de que la de 100 no existe cuando el catálogo
+        # solo tiene 50/75/125/150 mcg (provider 36, 2026-12-21).
+        self.dosis_pedida_turno = (
+            _extraer_dosis(nombre_pedido) or _dosis_sin_unidad(nombre_pedido) or ""
+        )
         self.busqueda_en_turno = True
 
         # ¿Se están mostrando MENOS opciones de las que el catálogo tiene para esa molécula?

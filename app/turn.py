@@ -1279,6 +1279,16 @@ async def run_turn(
     # existe (provider 36, 2026-12-12). El aviso es determinista: se antepone.
     if farmacia and final_text and "No tengo de" not in final_text:
         _dosis_rt = getattr(runtime, "dosis_pedida_turno", "") or ""
+        if not _dosis_rt:
+            # Respaldo: la dosis que escribió el cliente sin unidad («eutirox de 100»).
+            try:
+                from app.tools import _dosis_sin_unidad as _dsu
+
+                _dosis_rt = _dsu(
+                    _extraer_termino_medicamento(user_text or "") or user_text or ""
+                ) or ""
+            except Exception:  # noqa: BLE001
+                _dosis_rt = ""
         if _dosis_rt and getattr(runtime, "last_products", None):
             _aviso_d = _aviso_dosis_agotada(runtime.last_products, _dosis_rt)
             if _aviso_d and _aviso_d not in final_text:
@@ -13098,8 +13108,13 @@ def _concentracion_de_nombre(nombre: object) -> str:
     """
     texto = str(nombre or "")
     for m in _RE_CONCENTRACION_DE_NOMBRE.finditer(texto):
-        previo = texto[max(0, m.start() - 3): m.start()].strip().lower()
-        if previo.endswith("x"):
+        # La «x» del ENVASE es un token suelto («X 120ML»). Mirar solo los 3 caracteres
+        # anteriores confundía la X final de una MARCA con el envase: en «LEVOTIROXINA
+        # EUTIROX 50MCG» el «X » de EUTIROX hacía que se saltara la concentración y el
+        # catálogo quedaba sin dosis — por eso no se avisaba de que no hay de 100 mcg
+        # (provider 36, 2026-12-21).
+        previo = texto[max(0, m.start() - 12): m.start()].strip().lower()
+        if re.search(r"(?:^|[^\w])x$", previo):
             continue
         num = m.group(1).replace(",", ".")
         unidad = m.group(2).lower()
