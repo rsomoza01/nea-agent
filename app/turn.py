@@ -9903,13 +9903,50 @@ def _bloque_desde_registro(datos: list[dict]) -> str:
     )
 
 
-def _aviso_de_la_sustitucion(d: dict) -> str:
+_RE_DOSIS_TITULO = re.compile(r"(\d+(?:[.,]\d+)?)\s*(mg|mcg|g|ml|ui|cc|%)", re.IGNORECASE)
+
+
+def _dosis_de_los_productos(productos: list[dict]) -> list[str]:
+    """Las dosis de las OPCIONES QUE SE MUESTRAN, no las de todo el conjunto.
+
+    «SACUBITRILO/VALSARTAN 24,3MG/25.7MGx30 TAB» → «24,3/25,7 mg». Antes se listaba el `porDosis`
+    del registro completo (24 mg, 97 mg…) y el aviso hablaba de dosis que el cliente no ve en
+    ninguna opción (provider 36, 2026-12-21).
+    """
+    vistas: dict[float, str] = {}
+    for p in productos or []:
+        titulo = str(p.get("producto") or p.get("nombre") or p.get("title") or "")
+        matches = list(_RE_DOSIS_TITULO.finditer(titulo))
+        if not matches:
+            continue
+        primero = matches[0]
+        numero = primero.group(1)
+        unidad = primero.group(2).lower()
+        if len(matches) > 1:
+            # Combinación a/b: solo si entre las dos cifras no hay nada más que «/» o espacio.
+            entre = titulo[primero.end() : matches[1].start()].strip()
+            if entre in ("", "/"):
+                numero = f"{numero}/{matches[1].group(1)}"
+        numero = re.sub(r"(\d)\.(\d)", r"\1,\2", numero)
+        texto = f"{numero} {unidad}"
+        try:
+            clave = float(re.split(r"[/]", numero.replace(",", "."))[0])
+        except ValueError:
+            clave = 0.0
+        vistas.setdefault(clave, texto)
+    return [vistas[k] for k in sorted(vistas)]
+
+
+def _aviso_de_la_sustitucion(d: dict, productos: list[dict] | None = None) -> str:
     """«No tengo NEBLUM 50 MG. Es SACUBITRILO, VALSARTAN; de 50 mg no hay, y de eso tengo en…»"""
     pa_txt = ", ".join(p.upper() for p in d["pas"])
     por_dosis = d.get("por_dosis") or {}
     pedida = d.get("pedida") or ""
+    # Lo que se dice son las dosis de las opciones que van a aparecer; el `porDosis` del
+    # registro solo se usa si los títulos no declaran ninguna dosis.
     disponibles = ", ".join(
-        re.sub(r"(\d)\.(\d)", r"\1,\2", x) for x in sorted(por_dosis)
+        _dosis_de_los_productos(productos)
+        or [re.sub(r"(\d)\.(\d)", r"\1,\2", x) for x in sorted(por_dosis)]
     )
     frase = f"⚠️ No tengo {d['term'].upper()}. Es {pa_txt}"
     falta = bool(pedida) and not any(
@@ -9994,7 +10031,7 @@ async def _prevuelo_principio_activo(
     lista = _formatear_lista_productos(productos, _titulo_pa)
     if "💊" not in lista:
         return ""
-    texto = f"{_aviso_de_la_sustitucion(d)}\n\n{lista}".strip()
+    texto = f"{_aviso_de_la_sustitucion(d, productos)}\n\n{lista}".strip()
     if "👉" not in texto:
         texto = f"{texto}\n\n{MENSAJE_SUGERIDO_CARRITO}"
     logger.info(

@@ -85,3 +85,18 @@ def test_varios_medicamentos_no_entran_al_pre_vuelo():
 def test_el_aviso_usa_coma_decimal():
     aviso = _aviso_de_la_sustitucion(DATOS[0])
     assert "24,3 mg" in aviso and "49 mg" in aviso
+
+
+def test_el_aviso_menciona_solo_las_dosis_de_las_opciones_mostradas():
+    """No las de todo el conjunto: si se muestran 24,3/25,7 y 49/51, no se habla de 97 mg."""
+    from app.turn import _dosis_de_los_productos
+
+    mostrados = [
+        {"producto": "SACUBITRILO/VALSARTAN 24,3MG/25.7MGx30 TAB DISTRILAB"},
+        {"producto": "SACUBITRILO/VALSARTAN 49MG/51MGX30 TAB ZORIAK"},
+    ]
+    assert _dosis_de_los_productos(mostrados) == ["24,3/25,7 mg", "49/51 mg"]
+    datos = dict(DATOS[0], por_dosis={"24.3 mg": 3, "97 mg": 1})
+    aviso = _aviso_de_la_sustitucion(datos, mostrados)
+    assert "24,3/25,7 mg" in aviso and "49/51 mg" in aviso
+    assert "97 mg" not in aviso
