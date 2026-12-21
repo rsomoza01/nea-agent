@@ -4640,6 +4640,7 @@ class ToolRuntime:
         # Comprender → inferir el medicamento → buscar: si la capa autorizó e
         # infirió un término más limpio (extrajo el fármaco de una frase), se busca
         # con ÉL en vez de con la frase cruda del backstop/modelo.
+        _nombre_escrito = nombre
         _inferido = self._termino_inferido_si_mejora(nombre)
         if _inferido:
             logger.info(
@@ -4648,6 +4649,38 @@ class ToolRuntime:
             )
             nombre = _inferido
             args = {**args, "nombre": _inferido}
+        # EL REGISTRO OFICIAL MANDA SOBRE LA INFERENCIA DEL MODELO.
+        #
+        # «tienen Neblum de 50 mg»: la capa de comprensión dedujo «Neblum es marca de
+        # nebivolol» y buscó NEBIVOLOL. Es falso —NEBLUM es sacubitrilo/valsartán— y el guard
+        # de «otro fármaco» terminó borrando la lista: el cliente recibió «no tengo NEBLUM»
+        # sin que nadie mirara el registro (provider 36, 2026-12-21 14:55).
+        #
+        # Si el término que ESCRIBIÓ el cliente resuelve principio activo en `medicamentos_inhrr`,
+        # se busca por ESE y no por lo que adivinó el modelo.
+        if _inferido and _inferido != _nombre_escrito and self._provider_id:
+            try:
+                _eq_inf = await self._ctx.crm.get_equivalente(
+                    self._provider_id, _nombre_escrito
+                )
+            except Exception:  # noqa: BLE001 — nunca romper la búsqueda por esto
+                _eq_inf = {}
+            _pa_oficial = [
+                str(x) for x in (_eq_inf.get("principioActivo") or []) if str(x).strip()
+            ]
+            if _pa_oficial:
+                _inferido_norm = _normalizar_tildes(_inferido.lower())
+                if not any(
+                    _normalizar_tildes(p) in _inferido_norm for p in _pa_oficial
+                ):
+                    _por_pa = " ".join(_pa_oficial)
+                    logger.info(
+                        "buscar_medicamento: la inferencia '%s' NO es el principio activo del "
+                        "registro (%s) — se busca por el oficial", _inferido, _pa_oficial,
+                    )
+                    nombre = _por_pa
+                    args = {**args, "nombre": _por_pa}
+                    self.principio_activo_resuelto = _pa_oficial
         # Guarda anti-saludo: si el LLM llamó buscar_medicamento con un término
         # que es SOLO saludos/cortesía ("saludos", "buen día"), NO es una
         # consulta de medicamento. Devolver una lista de productos aquí sería
