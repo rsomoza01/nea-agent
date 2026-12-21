@@ -369,6 +369,9 @@ class Store(Protocol):
     # alias de escritura de medicamentos (F14.4)
     async def list_med_aliases(self) -> list[dict[str, Any]]: ...
 
+    # marcas comerciales → principio activo (migración 023)
+    async def list_marcas_pa(self) -> list[dict[str, Any]]: ...
+
     # pacientes crónicos (Fase 2: clasificación automática)
     async def condiciones_para_termino(self, term: str) -> list[str]: ...
     async def registrar_consulta_cronica(
@@ -822,6 +825,10 @@ class MemoryStore:
             {"term": term, "consultas": n}
             for term, n in conteo.most_common(limit)
         ]
+
+    async def list_marcas_pa(self) -> list[dict[str, Any]]:
+        """Marcas → principio activo (en memoria para tests / lab sin DB)."""
+        return list(getattr(self, "marcas_pa", None) or [])
 
     async def list_med_aliases(self) -> list[dict[str, Any]]:
         """Alias de escritura registrados en memoria (tests / lab sin DB).

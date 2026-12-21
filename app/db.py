@@ -702,6 +702,21 @@ class PgStore:
 
     # ----------------------------------------------------------- alias (F14.4) ---
 
+    async def list_marcas_pa(self) -> list[dict[str, Any]]:
+        """Marcas comerciales → principio activo (tabla `marcas_pa`, migración 023).
+
+        Solo se usa cuando el registro del INHRR no resuelve la marca: en él el `nombre` es la
+        marca en unos productos y el genérico en otros, así que marcas como EUTIROX o AMOXIDAL
+        no aparecen por ningún prefijo.
+        """
+        try:
+            rows = await self.pool.fetch(
+                "SELECT marca, principio_activo FROM marcas_pa"
+            )
+        except Exception:  # noqa: BLE001 — si la tabla no está, se sigue sin marcas
+            return []
+        return [dict(r) for r in rows]
+
     async def list_med_aliases(self) -> list[dict[str, Any]]:
         """Todos los alias de escritura (tabla `med_aliases`, migración 012)."""
         rows = await self.pool.fetch(

@@ -5652,7 +5652,13 @@ def _es_peticion_de_envio(texto: str) -> bool:
     Caso real (provider 19, 2026-10-31): con esa frase el agente volvió a buscar
     DICLOFENAC y soltó 20 presentaciones (inyectables, gel, gotas oftálmicas) en vez de
     responder al envío.
+
+    «Me pueden MANDAR una foto del producto?» NO es pedir el envío del pedido: el verbo
+    «mandar» con una foto es pedir una imagen. Aquí se contesta envío/delivery y el cliente
+    se queda sin lo que pidió (medido 2026-12-21).
     """
+    if _pide_foto(texto or ""):
+        return False
     return bool(_DELIVERY_PALABRAS.search(texto or ""))
 
 # Menú del MÉTODO DE ENTREGA y petición de la dirección. Mensajes DETERMINISTAS:
@@ -9839,9 +9845,34 @@ async def _resolver_registro(
             return term, {}
 
     pares = await asyncio.gather(*[_uno(t) for t in limpios])
+
+    # MARCAS QUE EL REGISTRO NO RESUELVE. En INHRR el `nombre` es la marca en unos productos y el
+    # genérico en otros: de 15 marcas conocidas, 5 no aparecen por ningún prefijo (Eutirox,
+    # Amoxidal, Tapsin, Dolocordralan, Glucophage), medido el 2026-12-21. Para esas está la tabla
+    # `marcas_pa` (migración 023), que solo se consulta cuando el registro no dijo nada.
+    marcas: dict[str, str] = {}
+    try:
+        for fila in await ctx.store.list_marcas_pa():
+            m = str(fila.get("marca") or "").strip().lower()
+            pa = str(fila.get("principio_activo") or "").strip()
+            if m and pa:
+                marcas[m] = pa
+    except Exception:  # noqa: BLE001
+        marcas = {}
+
     datos: list[dict] = []
     for term, info in pares:
         pas = [str(x) for x in (info.get("principioActivo") or []) if str(x).strip()]
+        if not pas and marcas:
+            # La marca puede venir con dosis o forma: se prueba palabra por palabra.
+            for w in _normalizar_tildes(term.lower()).split():
+                if w in marcas:
+                    pas = [marcas[w]]
+                    logger.info(
+                        "registro oficial: '%s' no está en INHRR — marca de la tabla: %s → %s",
+                        term, w, pas,
+                    )
+                    break
         if not pas:
             continue
         datos.append(
@@ -9949,8 +9980,13 @@ def _aviso_de_la_sustitucion(d: dict, productos: list[dict] | None = None) -> st
         or [re.sub(r"(\d)\.(\d)", r"\1,\2", x) for x in sorted(por_dosis)]
     )
     frase = f"⚠️ No tengo {d['term'].upper()}. Es {pa_txt}"
+    # La dosis pedida se compara con lo que se va a MOSTRAR (y con el registro si no hay títulos).
+    _mostradas = _dosis_de_los_productos(productos or []) if productos else []
+    _referencia = _mostradas or list(por_dosis)
     falta = bool(pedida) and not any(
-        pedida.replace(" ", "") == x.replace(" ", "") for x in por_dosis
+        pedida.replace(" ", "").lower() in str(x).replace(" ", "").lower()
+        or str(x).replace(" ", "").lower() in pedida.replace(" ", "").lower()
+        for x in _referencia
     )
     if falta:
         frase += f"; de {pedida.lower()} no hay"
