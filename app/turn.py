@@ -2502,15 +2502,20 @@ async def _tool_loop(
                 _ultimo_bot = ""
                 try:
                     _rec = await ctx.store.recent_messages(runtime._conv.id, 4)
-                    for _m in reversed(_rec or []):
+                    # Sin suponer el ORDEN de `recent_messages`: basta con que en la ventana
+                    # haya un «¡Hola de nuevo!» del bot para saber que ya se saludó así.
+                    for _m in _rec or []:
                         _rol = (
                             _m.get("role") if isinstance(_m, dict) else getattr(_m, "role", "")
                         )
-                        if str(_rol) == "assistant":
-                            _ultimo_bot = str(
-                                _m.get("content") if isinstance(_m, dict)
-                                else getattr(_m, "content", "")
-                            ) or ""
+                        if str(_rol) != "assistant":
+                            continue
+                        _txt = str(
+                            _m.get("content") if isinstance(_m, dict)
+                            else getattr(_m, "content", "")
+                        ) or ""
+                        if _txt.strip().startswith("¡Hola de nuevo!"):
+                            _ultimo_bot = _txt
                             break
                 except Exception:  # noqa: BLE001
                     _ultimo_bot = ""
