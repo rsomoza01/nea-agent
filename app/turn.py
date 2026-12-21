@@ -1717,11 +1717,6 @@ async def run_turn(
         clean = _una_sola_negativa_en_prosa(clean)
         # La dosis que el cliente pidió y no está se dice SIEMPRE (el modelo la tira).
         clean = _con_la_dosis_que_falta(clean, runtime)
-        # Si el registro decidió una sustitución por principio activo, la respuesta la compone
-        # el código: aviso exacto + presentaciones con precio + cierre.
-        _sust = _respuesta_de_la_sustitucion(runtime)
-        if _sust:
-            clean = _sust
         # «(+1 presentación más)» necesita opciones encima.
         clean = _sin_sobrantes_huerfanos(clean)
         # Anunciar una lista que no viene es contradecirse en dos líneas.
@@ -1744,6 +1739,13 @@ async def run_turn(
         clean = _sin_equivalencia_inventada(clean, runtime)
         # Ni prometer que dos marcas son "equivalentes": eso lo declara el regulador.
         clean = _sin_prometer_equivalencia(clean)
+        # Y va DESPUÉS de esos dos guards, no antes: los dos existen para impedir que el MODELO
+        # afirme equivalencias, y borraban justamente la frase que el registro sí respalda
+        # («Es VALSARTAN, SACUBITRILO»). Puesto antes, el mensaje compuesto se deshacía y el
+        # cliente volvía a ver la prosa del modelo (provider 36, 2026-12-21 18:37).
+        _sust = _respuesta_de_la_sustitucion(runtime)
+        if _sust:
+            clean = _sust
         # AGREGADO AL CARRITO + MENÚ DE ENTREGA EN EL MISMO TURNO.
         #
         # Si el cliente acaba de elegir una opción ("quiero dos cajas de la opción 1"),
