@@ -51,3 +51,13 @@ def test_omega_369_no_se_lleva_el_medicamento_siguiente():
     piezas = _medicamentos_por_dosis(TEXTO)
     assert any("omega" in p for p in piezas)
     assert any("gilbenclamida" in p for p in piezas)
+
+
+def test_omega_369_no_es_una_dosis():
+    from app.tools import _dosis_sin_unidad, _extraer_dosis
+
+    assert _extraer_dosis("omega 3.6.9") == ""
+    assert _dosis_sin_unidad("omega 3.6.9") == ""
+    assert _dosis_sin_unidad("omega 3-6-9") == ""
+    # La dosis del medicamento que va detrás sí se lee.
+    assert _extraer_dosis("Omega 3.6.9. gilbenclamida de 5mg") == "5 mg"

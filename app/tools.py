@@ -1996,6 +1996,10 @@ def _extraer_dosis(texto: str) -> str:
     """
     if not texto:
         return ""
+    # «OMEGA 3.6.9» NO ES UNA DOSIS: la cadena de tres cifras se leía como «3.6 mg» y el agente
+    # decía «No tengo de 3.6 mg. Lo tengo en: 1000 mg» sobre el OMEGA 3,6,9 (provider 36,
+    # 2026-12-21 08:19).
+    texto = re.sub(r"\b\d+(?:\.\d+){2,}\b", " ", texto)
     # DOSIS COMPUESTA: «crisomet 50/500 mg» → «50/500 mg». El par entero es la
     # concentración de una combinación (sitagliptina 50 + metformina 500); quedarse con el
     # primer número hacía que el aviso hablara de una dosis que el cliente nunca pidió.
@@ -2031,6 +2035,8 @@ def _extraer_dosis(texto: str) -> str:
 def _dosis_sin_unidad(texto: str) -> str:
     """Dosis del texto ASUMIENDO mg, cuando el cliente la escribe sin unidad.
 
+    Una cadena de cifras («Omega 3.6.9») NO es una dosis.
+
     Caso real (provider 05): el cliente pidió 3 medicamentos cada uno con su dosis, sin 'mg':
         "Dame precio  de hidrocoticida de 12.5
          Cardesartan de 16
@@ -2051,6 +2057,10 @@ def _dosis_sin_unidad(texto: str) -> str:
     if not texto:
         return ""
     t = texto.strip().lower()
+    # «OMEGA 3.6.9» NO ES UNA DOSIS: la cadena de tres cifras se leía como 3.6 (y con la unidad
+    # asumida, el aviso decía «No tengo de 3.6 mg» sobre el OMEGA 3,6,9).
+    t = re.sub(r"\b\d+(?:\.\d+){2,}\b", " ", t)
+    t = re.sub(r"\b\d+(?:-\d+){2,}\b", " ", t)
     # Guarda 2: cantidad de compra o envase explícito → no es dosis.
     if _RE_CANTIDAD_COMPRA_DOSIS.search(t) or _RE_X_ENVASE_DOSIS.search(t):
         return ""
