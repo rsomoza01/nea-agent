@@ -1108,12 +1108,23 @@ _VIAS_ADMINISTRACION = {
 # término se quedaba en «crisomet 50» y el aviso contestaba «No tengo de 500 mg. Lo tengo en:
 # 50 mg» sobre un producto que es 50/850.
 _RE_TOKEN_CON_DECIMAL = re.compile(
-    r"[a-záéíóúüñ0-9]+(?:[.,]\d+)?(?:/\d+(?:[.,]\d+)?)?"
+    # CADENA DE CIFRAS: «3,6,9» tiene que salir como UN token. Con un solo grupo decimal se partía
+    # en «3.6» + «9», el término quedaba «omega 3.6 9» y el modelo leía «3.6 mg» como dosis
+    # («No tengo de 3.6 mg. Lo tengo en: 1000 mg» sobre el OMEGA 3,6,9 que sí está).
+    r"[a-záéíóúüñ0-9]+(?:[.,]\d+)*(?:/\d+(?:[.,]\d+)*)?"
 )
 
 
 def _tokens_con_decimal(texto: str) -> list[str]:
-    return [w.replace(",", ".") for w in _RE_TOKEN_CON_DECIMAL.findall((texto or "").lower())]
+    salida: list[str] = []
+    for w in _RE_TOKEN_CON_DECIMAL.findall((texto or "").lower()):
+        limpio = w.replace(",", ".")
+        # Tres o más grupos («3.6.9») NO es un decimal: se devuelve con comas, como lo titula el
+        # catálogo («OMEGA 3,6,9»).
+        if limpio.count(".") >= 2:
+            limpio = limpio.replace(".", ",")
+        salida.append(limpio)
+    return salida
 
 
 def _es_otra_molecula(termino: str, titulo: str) -> bool:
@@ -1221,6 +1232,11 @@ def _limpiar_termino_medicamento(term: str) -> str:
     t = (term or "").strip().lower()
     if not t:
         return ""
+    # CADENA DE CIFRAS PROTEGIDA ANTES DE LIMPIAR: «omega 3.6.9» es el NOMBRE del producto (el
+    # catálogo lo titula «OMEGA 3,6,9 1000 MG»). Al limpiar quedaba «omega 3.6 9» y el modelo
+    # leía «3.6 mg» como dosis: «No tengo de 3.6 mg. Lo tengo en: 1000 mg» sobre el producto que
+    # sí es (provider 36, 2026-12-21 08:19).
+    t = re.sub(r"\b(\d)[.,\-](\d)[.,\-](\d)\b", r"\1,\2,\3", t)
     t_sin = t.replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
     # La FRASE de indicación se quita ANTES de tokenizar: describe PARA QUÉ sirve el
     # medicamento, no CUÁL es. 'broxol tos seca' → 'broxol' (11 productos en vez de 3 basura).
