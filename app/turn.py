@@ -2497,11 +2497,17 @@ async def _tool_loop(
             if _opciones_vivas:
                 # Si el turno anterior ya fue «¡Hola de nuevo! Sigo con lo que te mostré», no se
                 # repite igual: el cliente saluda dos veces y se queda en bucle.
+                # Se mira el HISTORIAL GUARDADO, no `messages`: en este punto el contexto del
+                # LLM no trae los turnos anteriores del bot y el texto salía vacío.
                 _ultimo_bot = ""
-                for _m in reversed(messages or []):
-                    if str(_m.get("role")) == "assistant":
-                        _ultimo_bot = str(_m.get("content") or "")
-                        break
+                try:
+                    _rec = await ctx.store.recent_messages(runtime._conv.id, 4)
+                    for _m in reversed(_rec or []):
+                        if str(getattr(_m, "role", "")) == "assistant":
+                            _ultimo_bot = str(getattr(_m, "content", "") or "")
+                            break
+                except Exception:  # noqa: BLE001
+                    _ultimo_bot = ""
                 _repite = _ultimo_bot.strip().startswith("¡Hola de nuevo!")
                 logger.info(
                     "saludo suelto: hay %d opción(es) recién mostradas — se retoman%s",
