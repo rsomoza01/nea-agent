@@ -1717,6 +1717,11 @@ async def run_turn(
         clean = _una_sola_negativa_en_prosa(clean)
         # La dosis que el cliente pidió y no está se dice SIEMPRE (el modelo la tira).
         clean = _con_la_dosis_que_falta(clean, runtime)
+        # Si el registro decidió una sustitución por principio activo, la respuesta la compone
+        # el código: aviso exacto + presentaciones con precio + cierre.
+        _sust = _respuesta_de_la_sustitucion(runtime)
+        if _sust:
+            clean = _sust
         # «(+1 presentación más)» necesita opciones encima.
         clean = _sin_sobrantes_huerfanos(clean)
         # Anunciar una lista que no viene es contradecirse en dos líneas.
@@ -8061,6 +8066,40 @@ def _aviso_sin_el_producto(termino: str, runtime: Any, *, pedir_nombre: bool = T
 
 
 _RE_NOTA_DOSIS = re.compile(r"De\s+([\w.,/]+\s*(?:mg|mcg|g|ml|cc|ui))\s+no hay", re.IGNORECASE)
+
+
+def _respuesta_de_la_sustitucion(runtime: object) -> str:
+    """La respuesta de una SUSTITUCIÓN POR PRINCIPIO ACTIVO la escribe el código.
+
+    Cuando el registro resolvió que lo que pidió el cliente es otro nombre del mismo principio
+    activo (NEBLUM → sacubitrilo/valsartán), la respuesta no puede quedar a merced de la prosa
+    del modelo: en tres corridas idénticas salió aviso+lista, aviso+lista con un «no te puedo dar
+    precio» contradictorio delante, y aviso con la lista de dosis truncada y SIN opciones
+    (provider 36, 2026-12-21).
+
+    Aquí se compone: aviso exacto + las presentaciones con precio + el cierre. Mismo camino
+    determinista que ya usa la receta.
+    """
+    aviso = str(getattr(runtime, "sustitucion_pa", "") or "").strip()
+    prods = list(getattr(runtime, "last_products", None) or [])
+    if not aviso or not prods:
+        return ""
+    from app.tools import _formatear_lista_productos
+
+    term = str(
+        getattr(runtime, "last_products_term", "") or getattr(runtime, "last_term", "") or ""
+    ).strip()
+    lista = _formatear_lista_productos(prods, term)
+    if not lista or "💊" not in lista:
+        return ""
+    texto = f"{aviso}\n\n{lista}".strip()
+    if "👉" not in texto:
+        texto = f"{texto}\n\n{MENSAJE_SUGERIDO_CARRITO}"
+    logger.info(
+        "sustitución por principio activo: respuesta compuesta por el código "
+        "(%d opción(es))", lista.count("💊"),
+    )
+    return texto
 
 
 def _con_la_dosis_que_falta(texto: str, runtime: object) -> str:
