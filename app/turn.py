@@ -2525,10 +2525,21 @@ async def _tool_loop(
                     len(_opciones_vivas),
                     " (ya se saludó igual en el turno anterior)" if _repite else "",
                 )
-                await _send(
-                    ctx, runtime._conv.id, runtime._crm_conv_id,
-                    MENSAJE_SALUDO_OTRA_VEZ if _repite else MENSAJE_SALUDO_CON_OPCIONES,
+                _texto_saludo = (
+                    MENSAJE_SALUDO_OTRA_VEZ if _repite else MENSAJE_SALUDO_CON_OPCIONES
                 )
+                await _send(
+                    ctx, runtime._conv.id, runtime._crm_conv_id, _texto_saludo
+                )
+                # SE PERSISTE: sin guardarlo, el turno siguiente no tiene forma de saber que ya
+                # se saludó así y repite el mismo párrafo palabra por palabra (el cliente saluda
+                # dos veces y el bot contesta lo mismo dos veces).
+                try:
+                    await ctx.store.add_message(
+                        runtime._conv.id, "assistant", _texto_saludo
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.warning("no se pudo guardar el saludo", exc_info=True)
             else:
                 await _send(
                     ctx, runtime._conv.id, runtime._crm_conv_id,
