@@ -519,6 +519,15 @@ async def run_turn(
     # búsqueda de catálogo a un mensaje sobre un contrato.
     if farmacia:
         system = system + "\n\n" + _FARMACIA_BLOCK
+        # LO QUE PIDIÓ EL CLIENTE, RESUELTO ANTES DEL PROMPT: el modelo recibe qué es
+        # (principio activo) y qué hay de eso en el inventario, en vez de adivinarlo.
+        try:
+            _registro = await _bloque_registro_oficial(ctx, provider_id, user_text or "")
+        except Exception:  # noqa: BLE001 — el prompt nunca se cae por el registro
+            logger.warning("registro oficial: no se pudo resolver", exc_info=True)
+            _registro = ""
+        if _registro:
+            system = system + "\n\n" + _registro
 
     # --- Resumen de estado determinista (anti-deriva) ---------------------
     # Inyecta el estado real de la conversación (de la DB, no del LLM) para que
@@ -9716,6 +9725,87 @@ def _parece_consulta_medicamento(texto: str) -> bool:
     # catálogo SÍ lo tiene. "2 cajas" (cantidad) o "que tal" (saludo) siguen
     # fuera, que es lo que este guard debe proteger.
     return _parece_nombre_producto(texto)
+
+
+async def _bloque_registro_oficial(
+    ctx: object, provider_id: str, user_text: str
+) -> str:
+    """Resuelve el medicamento que pidió el cliente contra `medicamentos_inhrr`.
+
+    EL PROBLEMA QUE CIERRA. El término de búsqueda lo elige el modelo, y con una MARCA que la
+    farmacia no tiene (NEBLUM) inventa una equivalencia («Neblum es marca de nebivolol» — falso,
+    es sacubitrilo/valsartán) o busca cualquier cosa. Los guards perseguían al modelo y llegaban
+    tarde: la misma consulta dio seis respuestas distintas en seis corridas (provider 36,
+    2026-12-21).
+
+    Aquí el sistema resuelve, UNA vez y ANTES del prompt, qué es lo que pidió el cliente y qué
+    hay de eso en el inventario. El modelo lo recibe resuelto y no tiene nada que adivinar.
+    """
+    try:
+        terminos = _medicamentos_enumerados(user_text or "") or _medicamentos_por_dosis(
+            user_text or ""
+        )
+    except Exception:  # noqa: BLE001 — nunca romper el turno por esto
+        return ""
+    if not terminos:
+        # FALLBACK: la enumeración no reconoce «tienen Neblum de 50 mg» como lista (no hay
+        # comas ni viñetas). El limpiador de término sí saca «neblum 50 mg».
+        _suelto = str(_limpiar_termino_medicamento(user_text or "") or "").strip()
+        # …pero un saludo no es un término: «buenas tardes, gracias» limpia a «buenas tardes»
+        # y no hay nada que preguntar al registro.
+        _palabras_sueltas = [
+            w for w in _suelto.lower().split() if w not in _MULETILLAS_T
+        ]
+        if _suelto and any(len(w) >= 4 and not re.search(r"\d", w) for w in _palabras_sueltas):
+            terminos = [_suelto]
+    limpios: list[str] = []
+    for t in terminos[:3]:
+        limpio = str(_limpiar_termino_medicamento(t) or "").strip()
+        if limpio and limpio not in limpios:
+            limpios.append(limpio)
+    if not limpios:
+        return ""
+
+    async def _uno(term: str) -> tuple[str, dict]:
+        try:
+            return term, await ctx.crm.get_equivalente(provider_id, term) or {}
+        except Exception:  # noqa: BLE001
+            return term, {}
+
+    pares = await asyncio.gather(*[_uno(t) for t in limpios])
+    lineas: list[str] = []
+    for term, info in pares:
+        pas = [str(x) for x in (info.get("principioActivo") or []) if str(x).strip()]
+        if not pas:
+            continue
+        dosis_ref = info.get("dosis") or ""
+        por_dosis = (info.get("presentaciones") or {}).get("porDosis") or {}
+        lineas.append(
+            f'- «{term.upper()}» es {", ".join(p.upper() for p in pas)}'
+            + (f" (presentación registrada: {dosis_ref})" if dosis_ref else "")
+            + "."
+        )
+        if por_dosis:
+            disponibles = ", ".join(sorted(por_dosis))
+            lineas.append(
+                f"  En el inventario de ESTA farmacia ese principio activo está en: "
+                f"{disponibles}."
+            )
+            pedida = _extraer_dosis(term)
+            if pedida and not any(
+                pedida.replace(" ", "") == d.replace(" ", "") for d in por_dosis
+            ):
+                lineas.append(f"  De {pedida} NO hay: dilo.")
+        lineas.append(
+            "  NUNCA cambies el principio activo por otro ni inventes una marca equivalente."
+        )
+    if not lineas:
+        return ""
+    logger.info("registro oficial: %d término(s) resuelto(s) antes del prompt", len(lineas))
+    return (
+        "REGISTRO OFICIAL DE MEDICAMENTOS (resuelto por el sistema con el registro sanitario; "
+        "NO lo adivines ni lo contradigas):\n" + "\n".join(lineas)
+    )
 
 
 def _build_state_block(
