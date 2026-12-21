@@ -9223,8 +9223,12 @@ def _titulo_sin_dosis_negada_base(texto: str) -> str:
     num = (re.match(r"[\d.,]+", dosis) or re.match(r"", dosis)).group(0)
     if not num:
         return texto
+    # CON unidad («20 MG») o SIN ella («EUTIROX 100»): el cliente escribe la dosis sin unidad y
+    # el encabezado se quedaba con ella, contradiciendo al aviso que la niega. Caso real:
+    #     EUTIROX 100
+    #     ⚠️ No tengo de 100 mcg. Lo tengo en: 50 mcg, 75 mcg, 125 mcg, 150 mcg.   (2026-12-21)
     patron = re.compile(
-        rf"\s*\b{re.escape(num)}\s*(?:mg|mcg|g|ml|ui)\b", re.IGNORECASE
+        rf"\s*\b{re.escape(num)}\s*(?:mg|mcg|g|ml|ui)?\b", re.IGNORECASE
     )
     lineas = texto.splitlines()
     for i, ln in enumerate(lineas):
@@ -9232,7 +9236,10 @@ def _titulo_sin_dosis_negada_base(texto: str) -> str:
         if not s or _RE_LINEA_DE_LISTA.search(s):
             continue
         if patron.search(s):
-            lineas[i] = patron.sub("", s).strip(" -–,:.")
+            _nuevo = patron.sub("", s).strip(" -–,:.")
+            if not _nuevo or len(_nuevo.strip(" -–,:.")) < 3:
+                continue  # quitar la cifra dejaría el encabezado vacío
+            lineas[i] = _nuevo
             logger.info(
                 "título sin la dosis negada: %r → %r", s[:40], lineas[i][:40]
             )

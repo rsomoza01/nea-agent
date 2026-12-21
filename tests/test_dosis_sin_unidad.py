@@ -42,3 +42,20 @@ def test_avisa_de_la_dosis_que_no_esta_y_calla_si_esta():
     assert "No tengo de 100 mcg" in aviso
     assert "50 mcg" in aviso and "150 mcg" in aviso
     assert _aviso_dosis_agotada(EUTIROX, "75") == ""
+
+
+def test_el_encabezado_pierde_la_dosis_sin_unidad_que_el_aviso_niega():
+    from app.turn import _titulo_sin_dosis_negada
+
+    texto = (
+        "⚠️ No tengo de 100 mcg. Lo tengo en: 50 mcg, 75 mcg, 125 mcg, 150 mcg.\n\n"
+        "EUTIROX 100\n\n"
+        "💊 1. LEVOTIROXINA EUTIROX 50MCG X50TAB VO MERCK\n   $7,76"
+    )
+    salida = _titulo_sin_dosis_negada(texto)
+    assert "EUTIROX\n" in salida and "EUTIROX 100" not in salida
+    # Con unidad sigue funcionando igual.
+    con_unidad = _titulo_sin_dosis_negada(
+        "RIVAROXABAN 20 MG\n⚠️ No tengo de 20 mg. Lo tengo en: 15 mg.\n\n💊 1. RIVAROXABAN 15MG X 14"
+    )
+    assert "RIVAROXABAN\n" in con_unidad
