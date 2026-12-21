@@ -9788,7 +9788,11 @@ async def _bloque_registro_oficial(
         )
         pedida = _extraer_dosis(term)
         if por_dosis:
-            disponibles = ", ".join(sorted(por_dosis))
+            # FORMATO VENEZOLANO: coma decimal. El endpoint devuelve «24.3 mg» y el mensaje
+            # salía con punto («Lo tengo en: 24.3 mg»).
+            disponibles = ", ".join(
+                re.sub(r"(\d)\.(\d)", r"\1,\2", d) for d in sorted(por_dosis)
+            )
             lineas.append(f"  Dosis que HAY en esta farmacia: {disponibles}.")
             falta = bool(pedida) and not any(
                 pedida.replace(" ", "") == d.replace(" ", "") for d in por_dosis
