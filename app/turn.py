@@ -1706,6 +1706,8 @@ async def run_turn(
         clean = _sin_cierre_sin_lista(clean)
         # La misma negativa no se dice dos veces (aviso + prosa).
         clean = _una_sola_negativa_en_prosa(clean)
+        # La dosis que el cliente pidió y no está se dice SIEMPRE (el modelo la tira).
+        clean = _con_la_dosis_que_falta(clean, runtime)
         # «(+1 presentación más)» necesita opciones encima.
         clean = _sin_sobrantes_huerfanos(clean)
         # Anunciar una lista que no viene es contradecirse en dos líneas.
@@ -8047,6 +8049,41 @@ def _aviso_sin_el_producto(termino: str, runtime: Any, *, pedir_nombre: bool = T
             "caja?"
         )
     return f"⚠️ No tengo {termino}."
+
+
+_RE_NOTA_DOSIS = re.compile(r"De\s+([\w.,/]+\s*(?:mg|mcg|g|ml|cc|ui))\s+no hay", re.IGNORECASE)
+
+
+def _con_la_dosis_que_falta(texto: str, runtime: object) -> str:
+    """Si la búsqueda avisó de que la dosis pedida no existe, el mensaje LO DICE.
+
+    `sustitucion_pa` lo lleva escrito («No tengo NEBLUM 50 MG. De 50 mg no hay. Es
+    SACUBITRILO/VALSARTAN; de eso tengo:»), pero el mensaje final lo redacta el modelo y lo
+    tiraba: el cliente recibía cinco presentaciones de 24,3 / 49 / 26 / 48,6 mg con el aviso
+    «No tengo NEBLUM» y sin enterarse de que NINGUNA es de los 50 mg que pidió (provider 36,
+    2026-12-21).
+    """
+    if not texto or "💊" not in texto:
+        return texto
+    nota = getattr(runtime, "sustitucion_pa", "") or ""
+    m = _RE_NOTA_DOSIS.search(nota)
+    if not m:
+        return texto
+    dosis = m.group(1).strip()
+    if dosis.lower() in texto.lower():
+        return texto
+    lineas = texto.split("\n")
+    # Va pegado al AVISO, no encima de la lista: «⚠️ No tengo NEBLUM.» y debajo «De 50 mg no
+    # hay.»; así se lee como una sola frase con la lista después.
+    for i, ln in enumerate(lineas):
+        if ln.strip().startswith("⚠️"):
+            lineas.insert(i + 1, f"De {dosis} no hay.")
+            return "\n".join(lineas)
+    for i, ln in enumerate(lineas):
+        if ln.strip().startswith("💊"):
+            lineas.insert(i, f"De {dosis} no hay.")
+            return "\n".join(lineas)
+    return texto
 
 
 def _una_sola_negativa_en_prosa(texto: str) -> str:
