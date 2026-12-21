@@ -9978,7 +9978,20 @@ async def _prevuelo_principio_activo(
     if not productos:
         logger.info("pre-vuelo: '%s' → %s sin presentaciones en el catálogo", term, d["pas"])
         return ""
-    lista = _formatear_lista_productos(productos, consulta_pa)
+    # EL ENCABEZADO ES COMO LO TITULA EL CATÁLOGO, no el orden en que se consultó:
+    # «VALSARTAN SACUBITRILO» (orden del registro) en vez de «SACUBITRILO/VALSARTAN» (la caja).
+    _titulo_pa = consulta_pa
+    _primero = str(
+        (productos[0] or {}).get("producto") or (productos[0] or {}).get("nombre") or ""
+    ).strip()
+    _sin_dosis = []
+    for _w in _primero.split():
+        if re.search(r"\d", _w):
+            break
+        _sin_dosis.append(_w)
+    if len(_sin_dosis) >= 1:
+        _titulo_pa = " ".join(_sin_dosis)
+    lista = _formatear_lista_productos(productos, _titulo_pa)
     if "💊" not in lista:
         return ""
     texto = f"{_aviso_de_la_sustitucion(d)}\n\n{lista}".strip()
