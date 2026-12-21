@@ -6485,8 +6485,14 @@ class ToolRuntime:
             self.no_hay_con_ese_nombre
             or _clave_busqueda(nombre) in _ausentes
             or _es_subtermino_de_ausente(_clave_busqueda(nombre), _ausentes)
-        ) and products:
+        ) and products and not getattr(self, "sustitucion_pa", ""):
             # LO QUE PIDIÓ NO EXISTE CON ESE NOMBRE: no se devuelve NINGÚN producto.
+            #
+            # EXCEPCIÓN: si el registro decidió que es una SUSTITUCIÓN POR PRINCIPIO ACTIVO
+            # (`sustitucion_pa`), los productos del otro nombre SON la respuesta. Sin esto, los
+            # cinco SACUBITRILO/VALSARTAN de «Neblum 50 mg» se descartaban aquí mismo por «solo
+            # compartir una palabra genérica» y el turno acababa cotizando NEBIVOLOL, que era
+            # una invención del modelo (provider 36, 2026-12-21 17:52).
             # «Aceite de romero» listaba ACEITE DE COCO, OZONEPIU y CHICCO solo por compartir
             # «aceite»; el cliente busca romero, no un aceite cualquiera (provider 36,
             # 2026-12-14). Es preferible «no lo tengo» a tres productos incoherentes.
