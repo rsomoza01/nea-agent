@@ -5343,8 +5343,24 @@ class ToolRuntime:
                     data = _d_pa
                     self.principio_activo_resuelto = _pa_temprano
                     self.last_term = _consulta_pa
+                    # LA DOSIS PEDIDA TIENE QUE SONAR. «tienen Neblum de 50 mg» recibió
+                    # cinco presentaciones de 24,3 / 49 / 26 / 48,6 mg sin decir que de
+                    # 50 mg no hay: el cliente ve precios de algo que no es lo que pidió
+                    # (provider 36, 2026-12-21).
+                    _dosis_pedida = _extraer_dosis(nombre)
+                    _hay_dosis = bool(_dosis_pedida) and any(
+                        _dosis_pedida.replace(" ", "") in _normalizar_tildes(
+                            str(pr.get("producto") or pr.get("nombre") or "").lower()
+                        ).replace(" ", "")
+                        for pr in _prods_pa
+                    )
+                    _nota_dosis = (
+                        f"De {_dosis_pedida} no hay. "
+                        if _dosis_pedida and not _hay_dosis
+                        else ""
+                    )
                     self.sustitucion_pa = (
-                        f"⚠️ No tengo {nombre.strip().upper()}. "
+                        f"⚠️ No tengo {nombre.strip().upper()}. {_nota_dosis}"
                         f"Es {', '.join(_pa_temprano).upper()}; de eso tengo:"
                     )
         # REINTENTO POR EL FÁRMACO CABEZA (cliente): la frase completa no trajo el
