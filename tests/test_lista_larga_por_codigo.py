@@ -61,3 +61,11 @@ def test_sin_ninguna_opcion_no_compone_nada():
     assert asyncio.run(
         _respuesta_de_lista_larga(SimpleNamespace(), _Vacio(), ["a 1 mg", "b 2 mg"])
     ) == ""
+
+
+def test_la_letra_de_la_vitamina_delante_de_una_dosis_se_conserva():
+    """«farma d 2000 ui» se reducía a «farma» (laboratorio) y el FARMA D3 salía no disponible."""
+    from app.tools import _limpiar_termino_medicamento
+
+    assert _limpiar_termino_medicamento("farma d 2000 UI") == "farma d 2000 ui"
+    assert _limpiar_termino_medicamento("vitamina d 2000 ui") == "vitamina d 2000 ui"

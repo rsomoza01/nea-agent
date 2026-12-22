@@ -1282,9 +1282,19 @@ def _limpiar_termino_medicamento(term: str) -> str:
         "mg", "ml", "mcg", "gr", "g", "cc", "ui", "kg",
         "tab", "tabs", "cap", "caps", "jab", "sob",
     }
+    # LA LETRA DE LA VITAMINA DELANTE DE UNA DOSIS NO ES RELLENO: «farma d 2000 ui» se reducía a
+    # «farma» (que es un LABORATORIO) y el producto FARMA D3 se declaraba no disponible. Se
+    # conserva una letra suelta cuando la sigue un número con unidad.
+    _letras_antes_de_dosis = {
+        palabras[i]
+        for i in range(len(palabras) - 1)
+        if len(palabras[i]) == 1
+        and palabras[i].isalpha()
+        and re.match(r"\d", palabras[i + 1] or "")
+    }
     sustantivas = [
         w for w in palabras
-        if (w in unidades)
+        if (w in unidades or w in _letras_antes_de_dosis)
         # Los CÓDIGOS del nombre ('d3', 'k2', 'b12') tienen 2-3 caracteres pero
         # identifican el producto: sin ellos, 'vitamina d3/k2' se reducía a 'vitamina'
         # y el cliente recibía multivitaminas, B12 y hasta jabón con provitamina.
