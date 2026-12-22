@@ -741,6 +741,32 @@ async def run_turn(
     # 'levonorgestrel' y negaba el producto que el propio agente acababa de encontrar.
     # Registrarlo aquí (sobre lo que escribió el cliente) cierra ese hueco.
     runtime.primer_turno_sesion = _primer_turno_sesion
+
+    # ── LISTA LARGA (4+ medicamentos): la respuesta la compone el CÓDIGO ──────────────────
+    #
+    # El modelo busca de a UN medicamento por ronda: con nueve agotaba `MAX_TOOL_ROUNDS`, saltaba
+    # el respaldo y el cliente recibía 34 opciones seguidas ordenadas por precio bajo un solo
+    # encabezado. Al darle rondas de más llegó a redactar, pero con el contexto largo devolvió
+    # `respuesta vacía` tres veces y el turno acabó en silencio + handoff de error (provider 36,
+    # 2026-12-22 16:19 y 21:37). Aquí las búsquedas y el formato los hace el código: mismo
+    # resultado siempre, con un encabezado por medicamento.
+    if farmacia:
+        try:
+            _lista_larga = _medicamentos_enumerados(user_text or "") or _medicamentos_por_dosis(
+                user_text or ""
+            )
+        except Exception:  # noqa: BLE001
+            _lista_larga = []
+        if len(_lista_larga) >= 4:
+            try:
+                _resp_larga = await _respuesta_de_lista_larga(ctx, runtime, _lista_larga)
+            except Exception:  # noqa: BLE001
+                logger.warning("lista larga: no se pudo componer", exc_info=True)
+                _resp_larga = ""
+            if _resp_larga:
+                await _send(ctx, conv.id, str(crm_conv_id), _resp_larga)
+                await ctx.store.add_message(conv.id, "assistant", _resp_larga)
+                return
     # Los mensajes del turno, para los guards que miran lo que el cliente ENUMERÓ
     # (`_faltan_medicamentos_anunciados`).
     runtime.mensajes_turno = messages
@@ -8247,6 +8273,48 @@ def _aviso_sin_el_producto(termino: str, runtime: Any, *, pedir_nombre: bool = T
 
 
 _RE_NOTA_DOSIS = re.compile(r"De\s+([\w.,/]+\s*(?:mg|mcg|g|ml|cc|ui))\s+no hay", re.IGNORECASE)
+
+
+async def _respuesta_de_lista_larga(
+    ctx: object, runtime: object, terminos: list[str]
+) -> str:
+    """Compone la respuesta de una lista de 4+ medicamentos, sin el modelo.
+
+    POR QUÉ. Con nueve medicamentos el modelo necesitaba nueve rondas de herramientas (busca de a
+    uno), agotaba `MAX_TOOL_ROUNDS`, saltaba el respaldo y el cliente recibía 34 opciones seguidas
+    ordenadas por precio bajo un solo encabezado. Al darle rondas de más llegaba a redactar, pero
+    con el contexto largo el modelo devolvía `respuesta vacía` tres veces y el turno acababa en
+    silencio + handoff de error (provider 36, 2026-12-22 16:19 y 21:37).
+
+    Aquí las búsquedas y el formato los hace el código: el modelo no interviene, así que el
+    resultado es el mismo siempre y no depende de que quiera contestar.
+    """
+    grupos: list[tuple[str, list[dict]]] = []
+    no_disponibles: list[str] = []
+    for t in terminos[:14]:
+        try:
+            await runtime.execute("buscar_medicamento", {"nombre": t})
+        except Exception:  # noqa: BLE001 — una búsqueda que falleno no tumba la lista
+            logger.warning("lista larga: falló la búsqueda de '%s'", t, exc_info=True)
+            no_disponibles.append(_termino_para_mostrar(t).upper())
+            continue
+        prods = list(getattr(runtime, "last_products", None) or [])
+        if prods:
+            grupos.append((_termino_para_mostrar(t).upper(), prods))
+        else:
+            no_disponibles.append(_termino_para_mostrar(t).upper())
+    if not grupos:
+        logger.info("lista larga: ningún medicamento con opciones — se sigue el camino normal")
+        return ""
+    logger.info(
+        "lista larga: respuesta compuesta por el código — %d grupo(s), %d sin opciones",
+        len(grupos), len(no_disponibles),
+    )
+    return (
+        _formatear_receta(grupos, no_disponibles or None)
+        + "\n\n"
+        + MENSAJE_SUGERIDO_CARRITO
+    )
 
 
 def _respuesta_de_la_sustitucion(runtime: object) -> str:
