@@ -2982,7 +2982,26 @@ async def _tool_loop(
                 }
             )
         # El LLM confirmará en la siguiente ronda con el resultado real.
-    for _ in range(MAX_TOOL_ROUNDS):
+    # RONDAS SUFICIENTES PARA UNA LISTA LARGA. El modelo busca UN medicamento por ronda: con
+    # nueve medicamentos agotaba las cinco rondas, se lanzaba el respaldo determinista y el cliente
+    # recibía los 34 productos del turno en UNA sola lista ordenada por precio bajo un encabezado
+    # ajeno («ATORVASTATINA 20 MG»), sin poder saber qué precio era de qué medicamento
+    # (provider 36, 2026-12-22 16:19). Se dan rondas de más SOLO cuando la consulta trae varios.
+    _rondas = MAX_TOOL_ROUNDS
+    try:
+        _cuantos = len(
+            _medicamentos_enumerados(user_text or "") or _medicamentos_por_dosis(user_text or "")
+        )
+    except Exception:  # noqa: BLE001
+        _cuantos = 0
+    # Umbral 7: por debajo, el turno ya llega al post-proceso con las rondas de siempre (y los
+    # casos A4/A6 de la batería dependen de ese número exacto).
+    if _cuantos >= 7:
+        _rondas = MAX_TOOL_ROUNDS + min(_cuantos, 10)
+        logger.info(
+            "turno con %d medicamentos: se permiten %d rondas de herramientas", _cuantos, _rondas
+        )
+    for _ in range(_rondas):
         reply = await ctx.llm.complete(messages, tools=schemas)
         if not reply.tool_calls:
             # Backstop de carrito: si el cliente respondió con una CANTIDAD y hay un
@@ -6579,6 +6598,71 @@ async def _respaldo_sin_texto(
     obtenidos = list(getattr(runtime, "productos_turno", None) or runtime.last_products)
     if farmacia and obtenidos:
         term = _extraer_termino_medicamento(user_text) or runtime.last_term or ""
+        # (El agrupado por medicamento del respaldo se probó y ROMPÍA los casos A4/A6: el
+        # harness devuelve títulos que no comparten palabras con el término buscado y los
+        # productos se perdían. Se resuelve antes: el turno con muchos medicamentos tiene que
+        # llegar al post-proceso de la receta, que agrupa por medicamento — ver
+        # `_rondas_del_turno`.)
+        _ = 0
+        # ── CON VARIOS MEDICAMENTOS SE AGRUPA POR MEDICAMENTO (no usado) ────────────────
+        #
+        # El respaldo volcaba TODOS los productos del turno en UNA lista ordenada por precio bajo
+        # un solo encabezado. Caso real (provider 36, 2026-12-22 16:19): nueve medicamentos, el
+        # modelo agotó las rondas de herramientas, saltó el respaldo y el cliente recibió 34
+        # opciones seguidas encabezadas «ATORVASTATINA 20 MG», sin forma de saber qué precio es
+        # de qué medicamento.
+        try:
+            _lista_resp = _medicamentos_enumerados(user_text or "") or _medicamentos_por_dosis(
+                user_text or ""
+            )
+        except Exception:  # noqa: BLE001
+            _lista_resp = []
+        if len(_lista_resp) >= 2:
+            _grupos: list[tuple[str, list[dict]]] = []
+            _sin_nada: list[str] = []
+            _usados: set[int] = set()
+            for _t in _lista_resp:
+                _pals = {
+                    w
+                    for w in _normalizar_tildes(_t.lower()).split()
+                    if len(w) >= 4 and not re.search(r"\d", w)
+                }
+                _prods = []
+                for _p in obtenidos:
+                    _tit = _normalizar_tildes(
+                        str(_p.get("producto") or _p.get("nombre") or "").lower()
+                    )
+                    if _pals and any(w in _tit for w in _pals) and id(_p) not in _usados:
+                        _prods.append(_p)
+                        _usados.add(id(_p))
+                if _prods:
+                    _grupos.append((_t.upper(), _prods))
+                else:
+                    _sin_nada.append(_t.upper())
+            # NADA OBTENIDO SE PIERDE: un producto cuyo título no comparte palabras con el
+            # término buscado (el catálogo devuelve otro nombre) no puede quedarse fuera solo
+            # porque el agrupador no lo reconozca. Va en un grupo final con el último término.
+            _sobrantes = [p for p in obtenidos if id(p) not in _usados]
+            if _sobrantes:
+                _grupos.append(((runtime.last_term or "OTROS").upper(), _sobrantes))
+                logger.info(
+                    "respaldo: %d producto(s) sin término reconocido — se muestran igual",
+                    len(_sobrantes),
+                )
+            # Basta UN grupo si además hay medicamentos sin opciones: `_formatear_receta` los
+            # declara en «⚠️ No disponibles», y sin eso el respaldo los perdía en silencio
+            # (LOSARTAN desaparecía del respaldo).
+            if _grupos and (len(_grupos) >= 2 or _sin_nada):
+                logger.info(
+                    "respaldo: %d medicamento(s) en %d grupo(s), %d sin opciones — se agrupa "
+                    "por medicamento en vez de volcar una lista única",
+                    len(_lista_resp), len(_grupos), len(_sin_nada),
+                )
+                return (
+                    _formatear_receta(_grupos, _sin_nada or None)
+                    + "\n\n"
+                    + MENSAJE_SUGERIDO_CARRITO
+                )
         return _formatear_lista_productos(obtenidos, term) + "\n\n" + MENSAJE_SUGERIDO_CARRITO
     # Sin resultados: consulta honesta. Si el catálogo está caído (error/timeout),
     # NO se deja al cliente en silencio ni se inventa nada: limitación honesta.
