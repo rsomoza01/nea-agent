@@ -3153,6 +3153,30 @@ def _es_subtermino_de_ausente(clave: str, ausentes: set[str]) -> bool:
     return False
 
 
+# EL MISMO FÁRMACO EN INGLÉS Y EN ESPAÑOL. El catálogo titula «ALPHA LIPOIC ACID 600MG X60 CAP
+# NOW» y el cliente pide «ácido alfa lipoico 600mg»: la palabra «alfa» no aparecía en ningún
+# título, el guard la marcaba como «falta del NOMBRE» y el producto —que SÍ es— se descartaba
+# (provider 36, 2026-12-22 16:19: nueve medicamentos, la respuesta acabó en «no tengo» para todos).
+_EQUIVALENTES_EN_ES: dict[str, str] = {
+    "alfa": "alpha", "acido": "acid", "lipoico": "lipoic", "folico": "folic",
+    "vitamina": "vitamin", "omega": "omega", "calcio": "calcium", "hierro": "iron",
+    "magnesio": "magnesium", "potasio": "potassium", "zinc": "zinc",
+}
+
+
+def _palabra_en_titulos(palabra: str, titulos: str) -> bool:
+    """¿La palabra (o su equivalente en inglés) aparece en los títulos?"""
+    w = palabra
+    if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", titulos):
+        return True
+    equivalente = _EQUIVALENTES_EN_ES.get(w)
+    if equivalente and re.search(
+        rf"(?<![a-z0-9]){re.escape(equivalente)}(?![a-z0-9])", titulos
+    ):
+        return True
+    return False
+
+
 def _faltan_del_nombre(faltan: list[str]) -> list[str]:
     """Palabras que faltan y que son parte del NOMBRE (no una variante, forma ni dosis).
 
@@ -6184,7 +6208,7 @@ class ToolRuntime:
                 if not re.fullmatch(r"[\d/.]+", w)
                 and w not in _TOKENS_DE_DOSIS
                 and w not in _UNIDADES_EVIDENCIA
-                and not re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", _titulos_p)
+                and not _palabra_en_titulos(w, _titulos_p)
                 and not any(
                     difflib.SequenceMatcher(None, w, t).ratio() >= 0.85
                     for t in _titulos_p.split()
