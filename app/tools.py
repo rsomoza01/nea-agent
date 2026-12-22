@@ -1237,6 +1237,10 @@ def _limpiar_termino_medicamento(term: str) -> str:
     # leía «3.6 mg» como dosis: «No tengo de 3.6 mg. Lo tengo en: 1000 mg» sobre el producto que
     # sí es (provider 36, 2026-12-21 08:19).
     t = re.sub(r"\b(\d)[.,\-](\d)[.,\-](\d)\b", r"\1,\2,\3", t)
+    # La NUMERACIÓN de una lista («1. Ácido Fólico», «2) Biotalol») no es parte del nombre: el
+    # OCR de una foto con varias cajas numera los renglones y el término llegaba como
+    # «1 acido folico 10 mg», que el catálogo no encuentra.
+    t = re.sub(r"^\s*\d{1,2}\s*[.)\-]\s*", "", t)
     t_sin = t.replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
     # La FRASE de indicación se quita ANTES de tokenizar: describe PARA QUÉ sirve el
     # medicamento, no CUÁL es. 'broxol tos seca' → 'broxol' (11 productos en vez de 3 basura).

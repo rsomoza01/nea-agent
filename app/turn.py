@@ -2689,6 +2689,26 @@ async def _tool_loop(
             await _safe_handoff(ctx, str(runtime._crm_conv_id), "modelo")
             return None  # turno atendido: no se consulta el catálogo
 
+        # IMAGEN QUE NO SE PUDO LEER: no se inventan medicamentos.
+        #
+        # Caso real (provider 36, 2026-12-22 09:25): la foto traía cuatro cajas (Ácido Fólico
+        # 10 mg, Biotalol HCT, Rivaroxaban 10 mg, Clofa C) y el OCR falló con 402 porque la
+        # llamada de visión no llevaba `max_tokens` (OpenRouter pre-autoriza el máximo). Sin
+        # texto, el modelo «leyó» Magnavit, Breinox 800 y Centrum — que no están en la foto — y
+        # cotizó un solo medicamento. Mejor decir que no se pudo leer.
+        if (
+            re.search(r"El lead mandó (?:una|dos|tres|\d+) imagen", user_text or "", re.IGNORECASE)
+            and not _texto_ocr_completo(user_text)
+        ):
+            logger.info("imagen sin OCR: no se inventan medicamentos — se piden los nombres")
+            await _send(
+                ctx, runtime._conv.id, runtime._crm_conv_id,
+                "No pude leer bien la imagen 😕 ¿Me escribes los nombres de los medicamentos "
+                "con la concentración (por ejemplo «rivaroxaban 10 mg»)? Así te paso el "
+                "presupuesto exacto.",
+            )
+            return None
+
         # ¿PIDE UNA FOTO DEL PRODUCTO? Se acusa recibo con una frase humana y NO se
         # inventa que la enviamos ni se busca "fotos" en el catálogo. Si el cliente está
         # ENVIANDO una imagen (hay OCR en el turno), esto no aplica.

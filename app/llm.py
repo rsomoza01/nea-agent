@@ -223,6 +223,12 @@ class OpenAiLlm:
             resp = await self._vision_client.chat.completions.create(
                 model=self._vision_model,
                 temperature=0.0,
+                # TOPE DE SALIDA OBLIGATORIO. OpenRouter pre-autoriza el coste del máximo de
+                # tokens: sin `max_tokens` la petición con imagen se rechaza con 402 Payment
+                # Required aunque la cuenta tenga saldo (medido 2026-12-22 con la foto de las
+                # cuatro cajas: sin tope → 402; con `max_tokens=400` → lectura correcta). Sin
+                # OCR el turno se queda CIEGO y el modelo inventa medicamentos.
+                max_tokens=600,
                 messages=[
                     {
                         "role": "user",
@@ -284,6 +290,9 @@ class OpenAiLlm:
             try:
                 resp = await self._vision_client.chat.completions.create(
                     model=self._vision_model,
+                    # TOPE DE SALIDA: sin él OpenRouter responde 402 (pre-autoriza el máximo) y
+                    # el OCR queda vacío → el agente contesta a una foto que no ha leído.
+                    max_tokens=700,
                     # DETERMINISMO EN EL OCR. Sin fijar la temperatura el proveedor usa su
                     # valor por defecto (~1.0) y la MISMA foto devuelve lecturas distintas:
                     # medido con la caja de FEXOFENADINA CLORHIDRATO CALOX, dos pasadas
