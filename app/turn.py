@@ -8293,12 +8293,19 @@ async def _respuesta_de_lista_larga(
     no_disponibles: list[str] = []
     for t in terminos[:14]:
         try:
-            await runtime.execute("buscar_medicamento", {"nombre": t})
-        except Exception:  # noqa: BLE001 — una búsqueda que falleno no tumba la lista
+            res = await runtime.execute("buscar_medicamento", {"nombre": t})
+        except Exception:  # noqa: BLE001 — una búsqueda que falle no tumba la lista
             logger.warning("lista larga: falló la búsqueda de '%s'", t, exc_info=True)
             no_disponibles.append(_termino_para_mostrar(t).upper())
             continue
-        prods = list(getattr(runtime, "last_products", None) or [])
+        # Los productos salen del RESULTADO de la herramienta, no de `last_products`: cuando la
+        # búsqueda se rechaza (p. ej. «farma» se descarta por ser un laboratorio) el resultado no
+        # trae productos pero `last_products` sigue con los de la búsqueda ANTERIOR, y el grupo
+        # salía duplicado y con dos encabezados pegados («ACIDO ALFA LIPOICO 600MG · FARMA»).
+        _res = res if isinstance(res, dict) else {}
+        prods = list(_res.get("products") or [])
+        if not prods and _res.get("ok"):
+            prods = list(getattr(runtime, "last_products", None) or [])
         if prods:
             grupos.append((_termino_para_mostrar(t).upper(), prods))
         else:
@@ -8310,11 +8317,11 @@ async def _respuesta_de_lista_larga(
         "lista larga: respuesta compuesta por el código — %d grupo(s), %d sin opciones",
         len(grupos), len(no_disponibles),
     )
-    return (
-        _formatear_receta(grupos, no_disponibles or None)
-        + "\n\n"
-        + MENSAJE_SUGERIDO_CARRITO
-    )
+    texto = _formatear_receta(grupos, no_disponibles or None)
+    # `_formatear_receta` YA cierra con el bloque 👉/🛒/✅: añadirlo otra vez lo duplicaba.
+    if "👉" not in texto:
+        texto = texto + "\n\n" + MENSAJE_SUGERIDO_CARRITO
+    return texto
 
 
 def _respuesta_de_la_sustitucion(runtime: object) -> str:
