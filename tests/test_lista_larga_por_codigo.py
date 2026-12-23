@@ -98,3 +98,30 @@ def test_los_medicamentos_salen_del_ocr_no_del_marcador():
     assert len(terminos) == 5, terminos
     for basura in ("mando", "interpreta", "receta", "pasaste"):
         assert not any(basura in t for t in terminos), basura
+
+
+def test_la_dosis_pedida_que_no_esta_se_avisa_en_su_grupo():
+    """La foto traía «Glucoval 10 mg» y el catálogo solo tiene 25 mg: hay que decirlo."""
+    class _Rt(_Runtime):
+        async def execute(self, nombre_tool, args):
+            term = args["nombre"]
+            self.buscados.append(term)
+            # Un producto DISTINTO por término: si devolviera el mismo, `_formatear_receta` los
+            # fusiona en un grupo con los dos nombres (es su comportamiento con dos nombres del
+            # mismo producto) y el aviso de dosis se pierde.
+            nombre_prod = (
+                "EMPAGLIFLOZINA GLUCOVAL 25MG X 30 TAB VALMORCA"
+                if "glucoval" in term
+                else "VALSARTAN 160MG X20TAB SPEFAR"
+            )
+            self.last_products = [
+                {"producto": nombre_prod, "precio": 30.0, "precioBs": 28468.99, "disponible": True}
+            ]
+            return {"ok": True, "products": list(self.last_products)}
+
+    rt = _Rt()
+    texto = asyncio.run(
+        _respuesta_de_lista_larga(SimpleNamespace(), rt, ["glucoval 10 mg", "valsartan 160 mg"])
+    )
+    assert "No tengo de 10 mg" in texto
+    assert "GLUCOVAL 10 MG" in texto

@@ -8307,6 +8307,7 @@ async def _respuesta_de_lista_larga(
     """
     grupos: list[tuple[str, list[dict]]] = []
     no_disponibles: list[str] = []
+    avisos: dict[str, str] = {}
     for t in terminos[:14]:
         try:
             res = await runtime.execute("buscar_medicamento", {"nombre": t})
@@ -8323,7 +8324,16 @@ async def _respuesta_de_lista_larga(
         if not prods and _res.get("ok"):
             prods = list(getattr(runtime, "last_products", None) or [])
         if prods:
-            grupos.append((_termino_para_mostrar(t).upper(), prods))
+            titulo = _termino_para_mostrar(t).upper()
+            grupos.append((titulo, prods))
+            # LA DOSIS PEDIDA QUE NO ESTÁ SE DICE EN SU GRUPO. Sin esto la foto del tratamiento
+            # («Glucoval 10 mg») mostraba solo la de 25 mg sin avisar de que la de 10 no existe:
+            # el cliente cree que le cotizaron lo suyo (provider 36, 2026-12-23 16:52).
+            _dosis_t = _extraer_dosis(t)
+            if _dosis_t:
+                _aviso_d = _aviso_dosis_agotada(prods, _dosis_t)
+                if _aviso_d:
+                    avisos[titulo] = _aviso_d
         else:
             no_disponibles.append(_termino_para_mostrar(t).upper())
     if not grupos:
@@ -8333,7 +8343,7 @@ async def _respuesta_de_lista_larga(
         "lista larga: respuesta compuesta por el código — %d grupo(s), %d sin opciones",
         len(grupos), len(no_disponibles),
     )
-    texto = _formatear_receta(grupos, no_disponibles or None)
+    texto = _formatear_receta(grupos, no_disponibles or None, avisos or None)
     # `_formatear_receta` YA cierra con el bloque 👉/🛒/✅: añadirlo otra vez lo duplicaba.
     if "👉" not in texto:
         texto = texto + "\n\n" + MENSAJE_SUGERIDO_CARRITO
