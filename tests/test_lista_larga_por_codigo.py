@@ -69,3 +69,32 @@ def test_la_letra_de_la_vitamina_delante_de_una_dosis_se_conserva():
 
     assert _limpiar_termino_medicamento("farma d 2000 UI") == "farma d 2000 ui"
     assert _limpiar_termino_medicamento("vitamina d 2000 ui") == "vitamina d 2000 ui"
+
+
+OCR_CINCO = (
+    "Atorvastatina CALOX 40 mg  \nTensomax® L.P. 30 mg nifedipina  \nGlucoval® 10 mg  \n"
+    "Valsartán 160 mg  \nEspironolactona 25 mg"
+)
+USER_IMAGEN = (
+    '[El lead mandó una imagen — la tienes adjunta, puedes verla. OCR de la imagen: "'
+    + OCR_CINCO
+    + '". Si es un medicamento/receta, interpreta la imagen.]'
+    "\nNecesito el presupuesto de ese tratamiento"
+)
+
+
+def test_los_medicamentos_salen_del_ocr_no_del_marcador():
+    """El marcador del sistema («el lead mandó una imagen», «interpreta la imagen») NO es una
+    lista de medicamentos: trocearlo daba «mando», «interpreta» y «receta». provider 36,
+    2026-12-23 09:30 → «⚠️ No tengo ME.PASASTE PERO.NO.DETALLE»."""
+    from app.tools import _limpiar_termino_medicamento, _termino_es_medicamento_plausible
+    from app.turn import _texto_ocr_completo
+
+    terminos = []
+    for linea in _texto_ocr_completo(USER_IMAGEN).splitlines():
+        limpia = _limpiar_termino_medicamento(linea)
+        if limpia and _termino_es_medicamento_plausible(limpia):
+            terminos.append(limpia)
+    assert len(terminos) == 5, terminos
+    for basura in ("mando", "interpreta", "receta", "pasaste"):
+        assert not any(basura in t for t in terminos), basura

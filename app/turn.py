@@ -751,12 +751,28 @@ async def run_turn(
     # 2026-12-22 16:19 y 21:37). Aquí las búsquedas y el formato los hace el código: mismo
     # resultado siempre, con un encabezado por medicamento.
     if farmacia:
-        try:
-            _lista_larga = _medicamentos_enumerados(user_text or "") or _medicamentos_por_dosis(
-                user_text or ""
-            )
-        except Exception:  # noqa: BLE001
-            _lista_larga = []
+        # ── LOS MEDICAMENTOS SALEN DEL OCR, NO DEL MARCADOR ─────────────────────────────
+        #
+        # El mensaje de una imagen lleva NUESTRO marcador («El lead mandó una imagen… OCR de la
+        # imagen: "…". Si es un medicamento, interpreta la imagen»). Trocear ese texto daba
+        # «mando», «interpreta» y «receta» como medicamentos, y de ahí salió el disparate
+        # «⚠️ No tengo ME.PASASTE PERO.NO.DETALLE» (provider 36, 2026-12-23 09:30). Las líneas
+        # del OCR son, por construcción del prompt de visión, un medicamento cada una.
+        _lista_larga: list[str] = []
+        _ocr_largo = _texto_ocr_completo(user_text or "")
+        if _ocr_largo:
+            for _linea in _ocr_largo.splitlines():
+                _limpia = _limpiar_termino_medicamento(_linea)
+                if _limpia and _termino_es_medicamento_plausible(_limpia):
+                    _lista_larga.append(_limpia)
+        else:
+            _sin_marcador = _texto_cliente_sin_marcadores(user_text or "") or (user_text or "")
+            try:
+                _lista_larga = _medicamentos_enumerados(_sin_marcador) or _medicamentos_por_dosis(
+                    _sin_marcador
+                )
+            except Exception:  # noqa: BLE001
+                _lista_larga = []
         if len(_lista_larga) >= 4:
             try:
                 _resp_larga = await _respuesta_de_lista_larga(ctx, runtime, _lista_larga)
