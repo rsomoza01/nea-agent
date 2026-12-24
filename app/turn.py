@@ -13669,10 +13669,11 @@ def _respuesta_mas_opciones(productos: list[dict], termino: str) -> str:
     # LABORATORIO: «…(blue medical)»), el encabezado salía «BLUE MEDICAL» con cinco tamsulosinas
     # debajo. Se toma la cabeza del primer título, que sí nombra el fármaco.
     _tit = str(productos[0].get("producto") or productos[0].get("nombre") or "").strip()
+    # Si el término NO abre el título, no es el nombre del producto (es la marca/laboratorio que
+    # el cliente escribió entre paréntesis): el encabezado sale de la cabeza del título.
     if _tit and (
         not termino
-        or _normalizar_tildes(termino.lower())
-        not in _normalizar_tildes(_tit.lower())
+        or not _normalizar_tildes(_tit.lower()).startswith(_normalizar_tildes(termino.lower()))
     ):
         _cabeza = _tit.split(" X ")[0].strip()
         if len(_cabeza) >= 4:
