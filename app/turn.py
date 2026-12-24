@@ -2847,8 +2847,15 @@ async def _tool_loop(
             and _pide_mas_opciones(user_text)
             and not _texto_ocr_completo(user_text)
         ):
+            # LO QUE SE LE MOSTRÓ, no lo último que se buscó. En un turno donde el cliente
+            # menciona el laboratorio («la cajita azul (blue medical)») la última búsqueda es la
+            # del laboratorio y `last_options` acaba lleno de acetaminofén y amoxicilina de esa
+            # marca: «los otros precios» re-mostraba ESO (provider 36, 2026-12-24 07:48).
             _prods_op = list(
-                getattr(runtime, "last_products", None) or runtime.last_options or []
+                getattr(runtime, "opciones_previas_turno", None)
+                or getattr(runtime, "last_products", None)
+                or runtime.last_options
+                or []
             )
             _term_pedido = _extraer_termino_medicamento(
                 _texto_cliente_sin_marcadores(user_text) or user_text
