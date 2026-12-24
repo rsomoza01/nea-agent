@@ -13665,6 +13665,18 @@ def _respuesta_mas_opciones(productos: list[dict], termino: str) -> str:
     """
     if not productos:
         return ""
+    # EL TÉRMINO TIENE QUE ESTAR EN LOS TÍTULOS. Si no está (el cliente había escrito el
+    # LABORATORIO: «…(blue medical)»), el encabezado salía «BLUE MEDICAL» con cinco tamsulosinas
+    # debajo. Se toma la cabeza del primer título, que sí nombra el fármaco.
+    _tit = str(productos[0].get("producto") or productos[0].get("nombre") or "").strip()
+    if _tit and (
+        not termino
+        or _normalizar_tildes(termino.lower())
+        not in _normalizar_tildes(_tit.lower())
+    ):
+        _cabeza = _tit.split(" X ")[0].strip()
+        if len(_cabeza) >= 4:
+            termino = _cabeza
     intro = (
         "Es la única presentación que tengo en este momento:"
         if len(productos) == 1
