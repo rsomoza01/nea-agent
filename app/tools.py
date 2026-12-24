@@ -2776,7 +2776,37 @@ def _es_nombre_de_laboratorio(term: str, products: list[dict[str, Any]]) -> bool
         w for w in tokens
         if w not in _PALABRAS_FUNCIONALES and w not in _SALES_FARMACEUTICAS
     ]
+    # LABORATORIOS DE DOS PALABRAS: «blue medical», «la santé», «farmoquimica andina». La regla
+    # de «los laboratorios son UNA palabra» dejaba pasar el caso real del cliente que escribe
+    # «tamsulosina 0,4 la cajita azul (blue medical)»: se buscaba el laboratorio como si fuera un
+    # medicamento y su catálogo entero (acetaminofén, amoxicilina, clotrimazol…) reemplazaba las
+    # opciones del turno, así que «los otros precios» re-mostraba eso (provider 36, 2026-12-24).
+    # Se decide por DATOS, igual que el caso de una palabra: la frase entera tiene que ser el
+    # `laboratorio` (o cerrar los títulos) de la mayoría de los productos.
+    _frase = " ".join(significativos) if significativos else ""
     if len(significativos) > 1:
+        labs_frase = [
+            _normalizar_tildes(str(p.get("laboratorio") or "").strip().lower())
+            for p in products
+        ]
+        labs_frase = [x for x in labs_frase if x]
+        if len(labs_frase) >= 2:
+            iguales_frase = sum(1 for x in labs_frase if x == _frase)
+            if iguales_frase / len(labs_frase) >= 0.8:
+                return True
+        titulos_frase = [
+            _titulo_normalizado(p.get("producto") or p.get("nombre") or p.get("title"))
+            for p in products
+        ]
+        titulos_frase = [x for x in titulos_frase if x]
+        if len(titulos_frase) >= 3:
+            cierra_frase = sum(1 for x in titulos_frase if x.endswith(_frase))
+            abre_frase = sum(1 for x in titulos_frase if x.startswith(_frase))
+            if (
+                cierra_frase / len(titulos_frase) >= 0.8
+                and abre_frase / len(titulos_frase) <= 0.4
+            ):
+                return True
         # Dos o más palabras que pueden ser fármaco: 'fexofenadina clorhidrato calox' es
         # fármaco + marca, NO una marca sola.
         return False
@@ -5234,8 +5264,13 @@ class ToolRuntime:
             # `med_not_found` NO se marca: no es un "no disponible" (el cliente no nombró
             # ningún fármaco) y marcarlo dispara el handoff determinista.
             self.med_not_found = False
-            self.last_products = []
-            self.last_options = []
+            # NO SE VACÍAN LAS OPCIONES DEL TURNO. Si antes, en este mismo turno, ya se mostraron
+            # productos («tamsulosina 0,4 … (blue medical)» → 8 tamsulosinas), la búsqueda del
+            # laboratorio no aporta nada y vaciarlas dejaba el turno SIN opciones: «los otros
+            # precios» no tenía qué re-mostrar (provider 36, 2026-12-24 07:48).
+            if not getattr(self, "last_products", None):
+                self.last_products = []
+                self.last_options = []
             # RETURN INMEDIATO: sin esto, la cascada de "sin resultados" que viene después
             # intenta variantes por typo y RESUCITA el catálogo de la marca. Medido:
             #   'calox' es un LABORATORIO — descarto los 20 productos de esa marca
