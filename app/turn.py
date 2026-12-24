@@ -13675,7 +13675,9 @@ def _respuesta_mas_opciones(productos: list[dict], termino: str) -> str:
         not termino
         or not _normalizar_tildes(_tit.lower()).startswith(_normalizar_tildes(termino.lower()))
     ):
-        _cabeza = _tit.split(" X ")[0].strip()
+        # Corte antes del envase: «TAMSULOSINA 0.4 MG X30TAB …» → «TAMSULOSINA 0.4 MG».
+        # (`split(" X ")` no sirve: el envase suele venir pegado, «X30TAB», «x 30 comp».)
+        _cabeza = re.split(r"\s*[Xx]\s*\d", _tit)[0].strip()
         if len(_cabeza) >= 4:
             termino = _cabeza
     intro = (
