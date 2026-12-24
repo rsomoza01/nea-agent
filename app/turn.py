@@ -834,6 +834,21 @@ async def run_turn(
             if _resp_larga:
                 await _send(ctx, conv.id, str(crm_conv_id), _resp_larga)
                 await ctx.store.add_message(conv.id, "assistant", _resp_larga)
+                # SE PERSISTE EL CONTEXTO ANTES DE VOLVER. Este camino termina aquí, así que sin
+                # esto la conversación se quedaba SIN `contexto_at` ni `last_term` tras un turno
+                # de lista larga: el turno siguiente no podía saber qué se acababa de consultar y
+                # el «dime el precio» perdía el medicamento pendiente (medido 2026-12-24 21:05).
+                try:
+                    await ctx.store.update_conversation(
+                        conv.id,
+                        last_term=_lista_larga[-1],
+                        last_options=list(getattr(runtime, "last_products", None) or []),
+                    )
+                    if getattr(runtime, "last_products", None):
+                        conv.last_options = list(runtime.last_products)
+                    conv.last_term = _lista_larga[-1]
+                except Exception:  # noqa: BLE001
+                    logger.warning("lista larga: no se pudo guardar el contexto", exc_info=True)
                 return
     # Los mensajes del turno, para los guards que miran lo que el cliente ENUMERÓ
     # (`_faltan_medicamentos_anunciados`).
