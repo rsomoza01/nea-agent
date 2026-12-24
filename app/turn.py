@@ -742,6 +742,28 @@ async def run_turn(
     # Registrarlo aquí (sobre lo que escribió el cliente) cierra ese hueco.
     runtime.primer_turno_sesion = _primer_turno_sesion
 
+    # ── EL MEDICAMENTO DE LA FOTO SE GUARDA APARTE DEL ÚLTIMO TÉRMINO BUSCADO ─────────────
+    #
+    # `last_term` es el último término que se buscó, y en un turno con foto y dos medicamentos
+    # acaba siendo el SEGUNDO de la lista. Cuando el cliente dice «dime el precio y anexo B12» se
+    # refiere a lo de LA FOTO, no al último que se buscó (provider 36, 2026-12-23). El campo
+    # `last_ocr_term` existía desde hace tiempo pero NADIE lo escribía: estaba muerto.
+    _ocr_term_hoy = ""
+    _ocr_hoy = _texto_ocr_completo(user_text or "")
+    if farmacia and _ocr_hoy:
+        for _linea_ocr in _ocr_hoy.splitlines():
+            _cand_ocr = _limpiar_termino_medicamento(_linea_ocr)
+            if _cand_ocr and _termino_es_medicamento_plausible(_cand_ocr):
+                _ocr_term_hoy = _cand_ocr
+                break
+        if _ocr_term_hoy and _ocr_term_hoy != (conv.last_ocr_term or ""):
+            try:
+                await ctx.store.update_conversation(conv.id, last_ocr_term=_ocr_term_hoy)
+                conv.last_ocr_term = _ocr_term_hoy
+                logger.info("imagen: medicamento de la foto guardado — '%s'", _ocr_term_hoy)
+            except Exception:  # noqa: BLE001 — nunca romper el turno por esto
+                logger.warning("imagen: no se pudo guardar el término del OCR", exc_info=True)
+
     # ── LISTA LARGA (4+ medicamentos): la respuesta la compone el CÓDIGO ──────────────────
     #
     # El modelo busca de a UN medicamento por ronda: con nueve agotaba `MAX_TOOL_ROUNDS`, saltaba
@@ -782,7 +804,13 @@ async def run_turn(
         #
         # Si la frase se refiere a lo anterior («el precio», «anexo», «también») y el hilo tiene
         # un término reciente, se busca TAMBIÉN ese y la respuesta se compone con los dos.
-        _pendiente = str(getattr(conv, "last_term", "") or "").strip()
+        # El de la FOTO primero: es a lo que se refiere el cliente cuando dice «el precio».
+        _pendiente = str(
+            _ocr_term_hoy
+            or getattr(conv, "last_ocr_term", "")
+            or getattr(conv, "last_term", "")
+            or ""
+        ).strip()
         if (
             _pendiente
             and _contexto_fresco(conv)

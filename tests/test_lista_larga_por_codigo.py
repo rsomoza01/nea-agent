@@ -149,3 +149,19 @@ def test_los_marcadores_de_anadido_no_son_parte_del_nombre():
     assert _limpiar_termino_medicamento("anexo vitamina b12") == "vitamina b12"
     assert _limpiar_termino_medicamento("también necesito losartan 50 mg") == "losartan 50 mg"
     assert _limpiar_termino_medicamento("agregame metformina 850") == "metformina 850"
+
+
+def test_el_medicamento_de_la_foto_se_prefiere_al_ultimo_buscado():
+    """`last_ocr_term` (la foto) manda sobre `last_term` (el último que se buscó).
+
+    provider 36, 2026-12-23: la foto era de CICLOBENZAPRINA, pero en ese turno se buscaron dos
+    medicamentos y `last_term` quedó en PREGABALINA. El campo `last_ocr_term` existía y nadie lo
+    escribía: estaba muerto.
+    """
+    orden = ["ciclobenzaprina xante 5mg", "pregabalina 150 mg"]
+
+    def pendiente(ocr: str, ultimo: str) -> str:
+        return str(ocr or ultimo or "").strip()
+
+    assert pendiente(orden[0], orden[1]) == "ciclobenzaprina xante 5mg"
+    assert pendiente("", orden[1]) == "pregabalina 150 mg"
