@@ -303,6 +303,10 @@ _PALABRAS_FUNCIONALES = {
     "requiere", "requieren", "requerimos", "necesita", "necesitan", "medicinas", "medicamentos",
     # CORTESÍA MAL ESCRITA: «Disculoa ese tambien lo tendras??» cotizó «⚠️ No tengo DISCULOA»
     # (provider 36, 2026-12-19 09:32).
+    # MARCADORES DE AÑADIDO: «Dime el precio y ANEXO vitamina B12» encabezaba el grupo como
+    # «ANEXO VITAMINA B12» (provider 36, 2026-12-23 14:22).
+    "anexo", "anexa", "anexar", "anado", "añado", "anadir", "añadir", "agrego", "agregar",
+    "agregame", "agrégame", "ademas", "además", "aparte", "tambien", "también",
     "disculoa", "disculpa", "disculpas", "disculpe", "disculpen", "disculpo", "disculparme",
     "perdon", "perdón", "perdone", "perdona", "tendras", "tendrás", "tendre", "tendré",
     # REFERENCIAS DE LUGAR: no son fármacos. «En l antigua saas» / «De ka esquina» / «De unare» /

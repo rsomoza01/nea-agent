@@ -140,3 +140,12 @@ def test_una_frase_que_anade_medicamento_arrastra_el_pendiente_del_hilo():
     # Nombra su propio medicamento: NO arrastra el del turno anterior.
     assert not _RE_DEICTICO_PREVIO.search("cuanto cuesta la metformina")
     assert not _RE_DEICTICO_PREVIO.search("tienen omeprazol 20 mg")
+
+
+def test_los_marcadores_de_anadido_no_son_parte_del_nombre():
+    """«anexo vitamina b12» encabezaba el grupo como «ANEXO VITAMINA B12»."""
+    from app.tools import _limpiar_termino_medicamento
+
+    assert _limpiar_termino_medicamento("anexo vitamina b12") == "vitamina b12"
+    assert _limpiar_termino_medicamento("también necesito losartan 50 mg") == "losartan 50 mg"
+    assert _limpiar_termino_medicamento("agregame metformina 850") == "metformina 850"
