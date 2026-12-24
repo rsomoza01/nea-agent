@@ -2864,6 +2864,15 @@ async def _tool_loop(
                 _term_pedido and _termino_es_medicamento_plausible(_term_pedido)
             ):
                 _term_op = str(runtime.last_term or "").strip()
+                # SI LA ÚLTIMA BÚSQUEDA FUE UN LABORATORIO, el encabezado se toma del producto:
+                # la lista salía titulada «BLUE MEDICAL» con cinco tamsulosinas debajo.
+                if getattr(runtime, "es_laboratorio", False) and _prods_op:
+                    _primer_tit = str(
+                        _prods_op[0].get("producto") or _prods_op[0].get("nombre") or ""
+                    )
+                    _cabecera = _primer_tit.split(" X ")[0].strip()
+                    if len(_cabecera) >= 4:
+                        _term_op = _cabecera
                 logger.info(
                     "guard más opciones: %d producto(s) ya cotizados de '%s' — se re-muestra "
                     "la lista sin buscar",
