@@ -13605,9 +13605,13 @@ RESPUESTA_FOTO = (
 # Caso real (conv de ácido valproico, 2026-11-23 09:33).
 _RE_PIDE_MAS_OPCIONES = re.compile(
     r"\b(?:mas|otras?|otros?|adicionales?|distintas?|distintos?|diferentes|varias?|"
-    r"todas|todos)\s+"
+    r"todas|todos)\s+(?:(?:las|los|el)\s+)?"
     r"(?:opciones?|alternativas?|presentaciones?|marcas?|variedades?|productos?|"
-    r"laboratorios?)\b"
+    r"laboratorios?|precios?|costos?)\b"
+    # «Si por favor los otros precios» / «las demás» / «el resto»: el cliente pide el resto de
+    # la lista que acaba de ver. Sin esto la palabra «OTROS» se buscaba en el catálogo y el
+    # agente contestaba «⚠️ No tengo OTROS» (provider 36, 2026-12-24 07:48).
+    r"|\b(?:los|las|el)\s+(?:otros?|otras?|demas|resto|restantes)\b"
     r"|\b(?:mostrame|muestrame|mostrarme|muestrame|mostrar|muestrame|muestre|muestren|"
     r"muestras|ensename|ensenarme|ver)\b[^.?!]{0,25}\b(?:mas|otras?|otros?|opciones?|"
     r"alternativas?|presentaciones?|todo|todas)\b"

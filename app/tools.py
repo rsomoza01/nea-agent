@@ -4476,16 +4476,17 @@ class ToolRuntime:
                 "buscar_medicamento: '%s' — %d mostrados de %d con la misma dosis",
                 termino, len(mostrados), por_dosis.get(dosis_ped),
             )
-            if otra_marca:
-                return (
-                    f"ℹ️ De {droga} en {dosis_ped.upper()} el catálogo tiene "
-                    f"{por_dosis[dosis_ped]}: te muestro la más económica. "
-                    "Dime si quieres ver las demás."
-                )
-            return (
-                f"ℹ️ De {droga} en {dosis_ped.upper()} hay {por_dosis[dosis_ped]} "
-                f"presentaciones y te muestro {len(mostrados)}. Dime si quieres ver las demás."
+            # NO SE AVISA DEL CONTEO. El dueño lo pidió explícito:
+            #   «No mostrar: ℹ️ De TAMSULOSINA 0,4 MG en 0.4 MG hay 9 presentaciones y te
+            #    muestro 5. Dime si quieres ver las demás.» (2026-12-24)
+            # Además esos avisos aparecían DUPLICADOS al final, fuera de su grupo, y el cliente
+            # leía «De TAMSULOSINA 0,4 MG…» debajo de una lista de losartán. La lista ya ofrece
+            # «dime si quieres ver las demás» implícitamente; el conteo es ruido.
+            logger.info(
+                "buscar_medicamento: '%s' — %d mostrados de %d con la misma dosis (sin aviso)",
+                termino, len(mostrados), por_dosis.get(dosis_ped),
             )
+            return ""
         # 2) OTRAS CONCENTRACIONES: no son lo que pidió, pero existen y él decide.
         #
         # CON FILTRO DE PLAUSIBILIDAD. El enriquecimiento a veces cuelga del fármaco la dosis
