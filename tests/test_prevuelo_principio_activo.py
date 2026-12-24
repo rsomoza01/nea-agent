@@ -49,7 +49,7 @@ class _Crm:
 
 def test_marca_ausente_y_principio_activo_presente_compone_la_respuesta():
     crm = _Crm(por_marca=[], por_pa=SACU)
-    texto = asyncio.run(
+    texto, _prods = asyncio.run(
         _prevuelo_principio_activo(SimpleNamespace(crm=crm), "36", "tienen Neblum de 50 mg", DATOS)
     )
     assert texto.startswith("⚠️ No tengo NEBLUM 50 MG. Es VALSARTAN, SACUBITRILO")
@@ -61,25 +61,21 @@ def test_si_la_marca_esta_manda_el_camino_normal():
     """Si el producto que pidió está en el catálogo, el pre-vuelo NO sustituye nada."""
     crm = _Crm(por_marca=SACU, por_pa=SACU)
     datos = [dict(DATOS[0], term="sacubitrilo valsartan")]
-    assert (
-        asyncio.run(
-            _prevuelo_principio_activo(
-                SimpleNamespace(crm=crm), "36", "tienen sacubitrilo valsartan", datos
-            )
+    texto, productos = asyncio.run(
+        _prevuelo_principio_activo(
+            SimpleNamespace(crm=crm), "36", "tienen sacubitrilo valsartan", datos
         )
-        == ""
     )
+    assert texto == "" and productos == []
 
 
 def test_varios_medicamentos_no_entran_al_pre_vuelo():
     crm = _Crm(por_marca=[], por_pa=SACU)
     dos = DATOS + [dict(DATOS[0], term="losartan 50 mg", pas=["losartan"])]
-    assert (
-        asyncio.run(
-            _prevuelo_principio_activo(SimpleNamespace(crm=crm), "36", "x", dos)
-        )
-        == ""
+    texto, productos = asyncio.run(
+        _prevuelo_principio_activo(SimpleNamespace(crm=crm), "36", "x", dos)
     )
+    assert texto == "" and productos == []
 
 
 def test_el_aviso_usa_coma_decimal():
@@ -105,7 +101,7 @@ def test_el_aviso_menciona_solo_las_dosis_de_las_opciones_mostradas():
 def test_el_pre_vuelo_no_se_dispara_con_varios_medicamentos():
     """Aunque el registro resuelva la marca de UNO, no puede contestar solo ese."""
     crm = _Crm(por_marca=[], por_pa=SACU)
-    texto = asyncio.run(
+    texto, _prods = asyncio.run(
         _prevuelo_principio_activo(
             SimpleNamespace(crm=crm), "36", "calcort 6mg metformina 500 mg", DATOS,
             total_medicamentos=2,

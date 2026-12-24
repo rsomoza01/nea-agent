@@ -546,16 +546,28 @@ async def run_turn(
             except Exception:  # noqa: BLE001
                 _meds_msg = []
             try:
-                _prevuelo = await _prevuelo_principio_activo(
+                _prevuelo, _prevuelo_prods = await _prevuelo_principio_activo(
                     ctx, provider_id, user_text or "", _datos_registro,
                     total_medicamentos=len(_meds_msg) or 1,
                 )
             except Exception:  # noqa: BLE001 — el pre-vuelo nunca rompe el turno
                 logger.warning("pre-vuelo: falló, se sigue el camino normal", exc_info=True)
-                _prevuelo = ""
+                _prevuelo, _prevuelo_prods = "", []
             if _prevuelo:
                 await _send(ctx, conv.id, str(crm_conv_id), _prevuelo)
                 await ctx.store.add_message(conv.id, "assistant", _prevuelo)
+                # EL CONTEXTO SE GUARDA ANTES DE VOLVER. Este camino termina aquí: sin esto la
+                # conversación quedaba sin `last_options` ni `contexto_at`, y el turno siguiente
+                # («los otros precios») no tenía qué re-mostrar y buscaba «OTROS» en el catálogo
+                # (provider 36, 2026-12-24 07:48).
+                try:
+                    await ctx.store.update_conversation(
+                        conv.id,
+                        last_term=_datos_registro[0]["term"],
+                        last_options=list(_prevuelo_prods or []),
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.warning("pre-vuelo: no se pudo guardar el contexto", exc_info=True)
                 return
     system = build_system_prompt(
         profile=profile,
@@ -10345,7 +10357,7 @@ async def _prevuelo_principio_activo(
     user_text: str,
     datos: list[dict],
     total_medicamentos: int = 1,
-) -> str:
+) -> tuple[str, list[dict]]:
     """PRE-VUELO: si la marca no está pero el principio activo sí, responde el código.
 
     Es el último escalón del problema. Aunque el registro ya se inyecta en el prompt, el
@@ -10363,7 +10375,7 @@ async def _prevuelo_principio_activo(
     # otros cinco sin precio (provider 36, 2026-12-21 21:08: calcort/eterobic/colchicina/
     # metformina/omega/gilbenclamida → solo DEFLAZACORT).
     if len(datos) != 1 or not provider_id or total_medicamentos != 1:
-        return ""
+        return "", []
     d = datos[0]
     term = d["term"]
     # ¿La MARCA está en el catálogo? Si está, manda el camino normal (precio y presentaciones
@@ -10378,19 +10390,19 @@ async def _prevuelo_principio_activo(
     propias = filtrar_relevantes(term, candidatos, permitir_typo=False)
     if propias:
         logger.info("pre-vuelo: '%s' está en el catálogo — camino normal", term)
-        return ""
+        return "", []
     # El principio activo, buscado como lo titula el catálogo (con barra y sin ella).
     consulta_pa = " ".join(d["pas"])
     try:
         por_pa = await ctx.crm.get_products(provider_id, q=consulta_pa, limit=20)
     except Exception:  # noqa: BLE001
-        return ""
+        return "", []
     productos = filtrar_relevantes(
         consulta_pa, _dedupe_por_nombre(por_pa.get("products") or []), permitir_typo=False
     )
     if not productos:
         logger.info("pre-vuelo: '%s' → %s sin presentaciones en el catálogo", term, d["pas"])
-        return ""
+        return "", []
     # EL ENCABEZADO ES COMO LO TITULA EL CATÁLOGO, no el orden en que se consultó:
     # «VALSARTAN SACUBITRILO» (orden del registro) en vez de «SACUBITRILO/VALSARTAN» (la caja).
     _titulo_pa = consulta_pa
@@ -10406,7 +10418,7 @@ async def _prevuelo_principio_activo(
         _titulo_pa = " ".join(_sin_dosis)
     lista = _formatear_lista_productos(productos, _titulo_pa)
     if "💊" not in lista:
-        return ""
+        return "", []
     texto = f"{_aviso_de_la_sustitucion(d, productos)}\n\n{lista}".strip()
     if "👉" not in texto:
         texto = f"{texto}\n\n{MENSAJE_SUGERIDO_CARRITO}"
@@ -10414,7 +10426,7 @@ async def _prevuelo_principio_activo(
         "PRE-VUELO principio activo: '%s' no está, es %s — %d presentación(es), respuesta "
         "compuesta sin pasar por el modelo", term, d["pas"], lista.count("💊"),
     )
-    return texto
+    return texto, productos
 
 
 def _build_state_block(
