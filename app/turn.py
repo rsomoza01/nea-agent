@@ -8337,7 +8337,9 @@ async def _respuesta_de_lista_larga(
             res = await runtime.execute("buscar_medicamento", {"nombre": t})
         except Exception:  # noqa: BLE001 — una búsqueda que falle no tumba la lista
             logger.warning("lista larga: falló la búsqueda de '%s'", t, exc_info=True)
-            no_disponibles.append(_termino_para_mostrar(t).upper())
+            no_disponibles.append(
+                (_limpiar_termino_medicamento(t) or _termino_para_mostrar(t)).upper()
+            )
             continue
         # Los productos salen del RESULTADO de la herramienta, no de `last_products`: cuando la
         # búsqueda se rechaza (p. ej. «farma» se descarta por ser un laboratorio) el resultado no
@@ -8348,7 +8350,12 @@ async def _respuesta_de_lista_larga(
         if not prods and _res.get("ok"):
             prods = list(getattr(runtime, "last_products", None) or [])
         if prods:
-            titulo = _termino_para_mostrar(t).upper()
+            # El encabezado sale del término YA LIMPIO: «anexo vitamina B12» encabezaba como
+            # «ANEXO VITAMINA B12» porque `_termino_para_mostrar` no quita los marcadores de
+            # añadido (los quita `_limpiar_termino_medicamento`).
+            titulo = (
+                _limpiar_termino_medicamento(t) or _termino_para_mostrar(t)
+            ).upper()
             grupos.append((titulo, prods))
             # LA DOSIS PEDIDA QUE NO ESTÁ SE DICE EN SU GRUPO. Sin esto la foto del tratamiento
             # («Glucoval 10 mg») mostraba solo la de 25 mg sin avisar de que la de 10 no existe:
@@ -8359,7 +8366,9 @@ async def _respuesta_de_lista_larga(
                 if _aviso_d:
                     avisos[titulo] = _aviso_d
         else:
-            no_disponibles.append(_termino_para_mostrar(t).upper())
+            no_disponibles.append(
+                (_limpiar_termino_medicamento(t) or _termino_para_mostrar(t)).upper()
+            )
     if not grupos:
         logger.info("lista larga: ningún medicamento con opciones — se sigue el camino normal")
         return ""
