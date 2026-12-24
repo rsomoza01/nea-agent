@@ -125,3 +125,18 @@ def test_la_dosis_pedida_que_no_esta_se_avisa_en_su_grupo():
     )
     assert "No tengo de 10 mg" in texto
     assert "GLUCOVAL 10 MG" in texto
+
+
+def test_una_frase_que_anade_medicamento_arrastra_el_pendiente_del_hilo():
+    """«Dime el precio y anexo vitamina B12» tiene que contestar TAMBIÉN lo de antes.
+
+    provider 36, 2026-12-23: «Tendrán Ciclobenzaprina y pregabalina de 75 o 150» → foto → «Dime el
+    precio y anexo vitamina B12» y el agente contestó solo la B12.
+    """
+    from app.turn import _RE_DEICTICO_PREVIO
+
+    assert _RE_DEICTICO_PREVIO.search("Dime el precio y anexo vitamina B12. Gracias.")
+    assert _RE_DEICTICO_PREVIO.search("también necesito losartan")
+    # Nombra su propio medicamento: NO arrastra el del turno anterior.
+    assert not _RE_DEICTICO_PREVIO.search("cuanto cuesta la metformina")
+    assert not _RE_DEICTICO_PREVIO.search("tienen omeprazol 20 mg")

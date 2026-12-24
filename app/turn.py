@@ -773,7 +773,31 @@ async def run_turn(
                 )
             except Exception:  # noqa: BLE001
                 _lista_larga = []
-        if len(_lista_larga) >= 4:
+        # ── EL MEDICAMENTO DEL TURNO ANTERIOR TAMBIÉN ENTRA ───────────────────────────────
+        #
+        # «Tendrán Ciclobenzaprina y pregabalina de 75 o 150» → foto de la caja → «Dime el precio
+        # y anexo vitamina B12». El agente contestó SOLO la vitamina B12: la ciclobenzaprina, que
+        # era lo que el cliente venía pidiendo desde dos mensajes antes, se quedó fuera
+        # (provider 36, 2026-12-23 14:22).
+        #
+        # Si la frase se refiere a lo anterior («el precio», «anexo», «también») y el hilo tiene
+        # un término reciente, se busca TAMBIÉN ese y la respuesta se compone con los dos.
+        _pendiente = str(getattr(conv, "last_term", "") or "").strip()
+        if (
+            _pendiente
+            and _contexto_fresco(conv)
+            and _RE_DEICTICO_PREVIO.search(user_text or "")
+            and _pendiente.lower() not in {x.lower() for x in _lista_larga}
+            and _termino_es_medicamento_plausible(_pendiente)
+        ):
+            logger.info(
+                "turno: la frase se refiere a lo anterior — se añade el medicamento pendiente '%s'",
+                _pendiente,
+            )
+            _lista_larga.insert(0, _pendiente)
+        # Con un medicamento PENDIENTE del hilo la respuesta también se compone por código, aunque
+        # solo sean dos: el modelo tiende a contestar únicamente el último que nombró el cliente.
+        if len(_lista_larga) >= 4 or (_pendiente and len(_lista_larga) >= 2):
             try:
                 _resp_larga = await _respuesta_de_lista_larga(ctx, runtime, _lista_larga)
             except Exception:  # noqa: BLE001
@@ -13694,6 +13718,18 @@ def _pregunta_formas_de_pago(texto: str) -> bool:
     """
     limpio = _normalizar_tildes((texto or "").lower())
     return bool(_RE_FORMAS_DE_PAGO.search(limpio))
+
+
+# ¿La frase se refiere a LO ANTERIOR? «Dime el precio» sin decir de qué, «anexo», «también»,
+# «agrego»: el cliente sigue hablando del medicamento del turno anterior (o de la foto).
+# Solo los marcadores de AÑADIDO. «cuánto cuesta la metformina» nombra su medicamento y no debe
+# arrastrar el del turno anterior; «anexo vitamina B12» / «también necesito X» sí, porque el
+# cliente está pidiendo lo de antes MÁS lo nuevo.
+_RE_DEICTICO_PREVIO = re.compile(
+    r"\b(?:anexo|anexa|a[nñ]ado|a[nñ]ado|a[nñ]adir|agrego|agregar|"
+    r"tambi[eé]n|adem[aá]s|aparte|de paso|por cierto)\b",
+    re.IGNORECASE,
+)
 
 
 _RE_PREGUNTA_HORARIO = re.compile(
