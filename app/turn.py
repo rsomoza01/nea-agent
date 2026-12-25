@@ -802,10 +802,15 @@ async def run_turn(
         else:
             _sin_marcador = _texto_cliente_sin_marcadores(user_text or "") or (user_text or "")
             try:
+                # `_terminos_por_lineas` VA PRIMERO: es el único que descarta los
+                # encabezados de categoría («Jabones:», «Medicina:»), que el cliente escribe
+                # para agrupar su pedido y que NO son artículos. Con `_medicamentos_enumerados`
+                # delante, la lista de ocho salía con dos etiquetas dentro y el agente
+                # anunciaba «No disponibles: JABONES, MEDICINA» (provider 36, 2026-12-25).
                 _lista_larga = (
-                    _medicamentos_enumerados(_sin_marcador)
+                    _terminos_por_lineas(_sin_marcador)
+                    or _medicamentos_enumerados(_sin_marcador)
                     or _medicamentos_por_dosis(_sin_marcador)
-                    or _terminos_por_lineas(_sin_marcador)
                 )
             except Exception:  # noqa: BLE001
                 _lista_larga = []
