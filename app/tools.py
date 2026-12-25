@@ -2120,6 +2120,31 @@ _RE_CANTIDAD_COMPRA_DOSIS = re.compile(
 # El "x N" del título ('x 30 tab') es envase, no dosis.
 _RE_X_ENVASE_DOSIS = re.compile(r"\bx\s*\d{1,3}\b", re.IGNORECASE)
 
+# LA FORMA FARMACÉUTICA ESCRITA CON TODAS SUS LETRAS, COMO LA ABREVIA EL CATÁLOGO.
+# «notolac subligual 30mg» (con el typo del cliente) daba 0 resultados porque el motor matchea
+# TODOS los tokens y el catálogo titula «KETOROLAC NOTOLAC SL 30MG. X4 TAB. FARMA»: «sublingual»
+# no aparece, aparece «SL». El medicamento estaba y se anunció como no disponible (provider 36,
+# 2026-12-25 16:33).
+_FORMA_ABREV: dict[str, str] = {
+    "sublingual": "sl", "subligual": "sl", "sublinguales": "sl",
+    "inyectable": "iny", "inyectables": "iny", "inyeccion": "iny",
+    "suspension": "susp", "jarabe": "jar",
+    "comprimido": "comp", "comprimidos": "comp", "tableta": "tab", "tabletas": "tab",
+    "capsula": "caps", "capsulas": "caps",
+    "supositorio": "supos", "supositorios": "supos", "gotas": "got",
+    "ampolla": "amp", "ampollas": "amp",
+}
+
+
+def _abreviar_formas_farmaceuticas(termino: str) -> str:
+    """Cambia la forma escrita entera por la abreviatura del catálogo (SL, TAB, CAPS…)."""
+    salida: list[str] = []
+    for w in (termino or "").split():
+        base = _normalizar_tildes(w.lower()).strip(",.")
+        salvo = _FORMA_ABREV.get(base)
+        salida.append(salvo if salvo else w)
+    return " ".join(salida)
+
 
 def _singularizar(termino: str) -> str:
     """Pasa al singular la última palabra que lo parezca («polivitaminicos» → «polivitaminico»).
@@ -5551,6 +5576,24 @@ class ToolRuntime:
                 )
                 if products:
                     self.last_term = singular
+        # ── LA FORMA FARMACÉUTICA EN ABREVIATURA ──────────────────────────────────────
+        if not products:
+            abreviado = _abreviar_formas_farmaceuticas(nombre)
+            if abreviado and abreviado != nombre:
+                logger.info(
+                    "buscar_medicamento: '%s' sin resultados — reintento con la forma abreviada '%s'",
+                    nombre, abreviado,
+                )
+                data = await self._ctx.crm.get_products(
+                    self._provider_id, q=abreviado, limit=20
+                )
+                products = filtrar_relevantes(
+                    nombre,
+                    _dedupe_por_nombre(data.get("products") or []),
+                    permitir_typo=not es_alias,
+                )
+                if products:
+                    self.last_term = abreviado
         # Fallback de acortamiento: si el término completo (p. ej. un OCR muy
         # verboso "sitagliptina metformina clorhidrato 50 mg 500 mg comprimidos")
         # no da resultados porque el motor matchea TODOS los tokens (AND), suelta

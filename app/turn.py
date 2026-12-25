@@ -802,8 +802,10 @@ async def run_turn(
         else:
             _sin_marcador = _texto_cliente_sin_marcadores(user_text or "") or (user_text or "")
             try:
-                _lista_larga = _medicamentos_enumerados(_sin_marcador) or _medicamentos_por_dosis(
-                    _sin_marcador
+                _lista_larga = (
+                    _medicamentos_enumerados(_sin_marcador)
+                    or _medicamentos_por_dosis(_sin_marcador)
+                    or _terminos_por_lineas(_sin_marcador)
                 )
             except Exception:  # noqa: BLE001
                 _lista_larga = []
@@ -12694,6 +12696,54 @@ def _medicamentos_por_oraciones(texto: str) -> list[str]:
     if len(elegidos) < 3:
         return []
     return elegidos
+
+
+# ETIQUETAS DE CATEGORÍA DE UNA LISTA ESCRITA A MANO. El cliente agrupa su pedido con
+# encabezados («Jabones:», «Medicina:») y el agente los buscaba en el catálogo: la respuesta
+# anunciaba «⚠️ No disponibles: JABONES, MEDICINA» (provider 36, 2026-12-25 16:33).
+_ETIQUETAS_CATEGORIA = {
+    "jabon", "jabones", "medicina", "medicinas", "medicamento", "medicamentos", "crema",
+    "cremas", "vitamina", "vitaminas", "suplemento", "suplementos", "pastilla", "pastillas",
+    "jarabe", "jarabes", "inyectable", "inyectables", "producto", "productos", "lista",
+    "pedido", "otros", "otras", "varios", "surtido", "aseo", "cuidado", "insumos", "de",
+}
+
+
+def _terminos_por_lineas(texto: str) -> list[str]:
+    """Lista escrita a mano: UN ARTÍCULO POR LÍNEA (lo habitual en un pedido por WhatsApp).
+
+        Jabones:
+        Isorgan
+        Decomed
+
+        Medicina:
+        Notolac subligual 30mg
+        Supositorio Evigax
+
+        Alcohol absoluto
+        Gasas
+        Betadine
+        Adhesivo
+
+    Los encabezados de categoría (terminan en «:» o son una palabra de `_ETIQUETAS_CATEGORIA`)
+    NO son medicamentos. Devuelve [] si no parece una lista (menos de dos artículos), para que
+    el mensaje siga su camino normal.
+    """
+    terminos: list[str] = []
+    for linea in (texto or "").splitlines():
+        crudo = linea.strip().strip("-•*\t ").strip()
+        if not crudo or crudo.endswith(":"):
+            continue
+        if len(crudo.split()) > 5:  # una frase no es una línea de lista
+            continue
+        limpio = _limpiar_termino_medicamento(crudo)
+        if not limpio or limpio.lower() in _ETIQUETAS_CATEGORIA:
+            continue
+        if not _termino_es_medicamento_plausible(limpio):
+            continue
+        if limpio not in terminos:
+            terminos.append(limpio)
+    return terminos if len(terminos) >= 2 else []
 
 
 def _medicamentos_enumerados(texto: str) -> list[str]:
