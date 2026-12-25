@@ -58,3 +58,15 @@ def test_la_forma_escrita_entera_se_prueba_abreviada():
     assert _abreviar_formas_farmaceuticas("notolac subligual 30mg") == "notolac sl 30mg"
     assert _abreviar_formas_farmaceuticas("ketorolac sublingual 30 mg") == "ketorolac sl 30 mg"
     assert _abreviar_formas_farmaceuticas("losartan 50 mg") == "losartan 50 mg"
+
+
+def test_el_encabezado_corrige_el_typo_de_la_forma():
+    """«NOTOLAC SUBLIGUAL 30MG» se le ofrecía bien, pero el encabezado repetía el typo."""
+    from app.tools import _corregir_forma_farmaceutica
+
+    assert _corregir_forma_farmaceutica("notolac subligual 30mg") == "notolac sublingual 30mg"
+    # el plural NO es un typo: no se le come la ese
+    assert _corregir_forma_farmaceutica("omeprazol capsulas 20 mg") == "omeprazol capsulas 20 mg"
+    # los nombres de fármaco no se tocan
+    for nombre in ("losartan 50 mg", "metformina 850", "insulina glargina", "sertralina 50 mg"):
+        assert _corregir_forma_farmaceutica(nombre) == nombre

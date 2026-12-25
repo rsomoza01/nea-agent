@@ -48,6 +48,7 @@ from app.state import (
     utcnow,
 )
 from app.tools import (
+    _corregir_forma_farmaceutica,
     _sin_envase,
     _sin_posologia,
     _es_solo_dosis,
@@ -8431,7 +8432,7 @@ async def _respuesta_de_lista_larga(
             # El encabezado sale del término YA LIMPIO: «anexo vitamina B12» encabezaba como
             # «ANEXO VITAMINA B12» porque `_termino_para_mostrar` no quita los marcadores de
             # añadido (los quita `_limpiar_termino_medicamento`).
-            titulo = (
+            titulo = _corregir_forma_farmaceutica(
                 _limpiar_termino_medicamento(t) or _termino_para_mostrar(t)
             ).upper()
             grupos.append((titulo, prods))
@@ -15018,11 +15019,14 @@ def _formatear_receta(
             bs_s = f"Bs {_fmt_ve(bs)}" if isinstance(bs, (int, float)) else "Bs —"
             lineas.append(f"💊 {n}. {nombre}")
             lineas.append(f"   {usd_s}  |  {bs_s}")
+        # NO SE AVISA DEL CONTEO. El dueño lo pidió dos veces: primero «ℹ️ De X hay N
+        # presentaciones y te muestro M» (2026-12-24) y después este «(+2 presentaciones más;
+        # dime si quieres verlas)» (2026-12-25). Es ruido: la lista ya está y si el cliente
+        # quiere más, pregunta. Solo se registra en el log.
         if _sobran:
-            lineas.append(
-                f"   (+{_sobran} "
-                + ("presentaciones" if _sobran > 1 else "presentación")
-                + " más; dime si quieres verlas)"
+            logger.info(
+                "lista: %d presentación(es) más de '%s' sin mostrar (sin aviso)",
+                _sobran, titulo,
             )
         lineas.append("")
     # Los nombres que resolvieron a lo ya listado NO llevan nota: el cliente ve el encabezado

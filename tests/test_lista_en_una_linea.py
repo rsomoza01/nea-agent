@@ -321,7 +321,10 @@ def test_el_tope_por_medicamento_solo_con_lista_larga():
     ]
     texto = _formatear_receta(grupos)
     assert texto.count("💊") == 6          # 4 de acetaminofén + omega + equaliv
-    assert "8 presentaciones más" in texto
+    # EL TOPE SIGUE, EL AVISO NO: el dueño pidió no mostrar el conteo («(+2 presentaciones
+    # más; dime si quieres verlas)», 2026-12-25). Se recortan las opciones, sin decirlo.
+    assert "presentaciones más" not in texto
+    assert "dime si quieres verlas" not in texto
 
     # lista corta: se muestran todas (la regla «del mismo principio van todas» sigue viva)
     corto = _formatear_receta([("PROGESTERONA", ace[:6], "progesterona")])

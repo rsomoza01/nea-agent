@@ -2146,6 +2146,33 @@ def _abreviar_formas_farmaceuticas(termino: str) -> str:
     return " ".join(salida)
 
 
+# LA FORMA FARMACÉUTICA BIEN ESCRITA EN EL ENCABEZADO. El cliente escribe «notolac subligual
+# 30mg» y el encabezado salía con su typo («NOTOLAC SUBLIGUAL 30MG») aunque el producto que se
+# le ofrece está bien: corregir la palabra de la forma no cambia lo que pidió, lo escribe bien.
+_FORMAS_CANONICAS = (
+    "sublingual", "inyectable", "suspension", "jarabe", "comprimido", "tableta", "capsula",
+    "supositorio", "gotas", "ampolla", "crema", "locion", "parche", "polvo", "gel", "ovulo",
+)
+
+
+def _corregir_forma_farmaceutica(termino: str) -> str:
+    """Corrige un typo en la palabra de la forma farmacéutica («subligual» → «sublingual»)."""
+    import difflib
+
+    salida: list[str] = []
+    for w in (termino or "").split():
+        base = _normalizar_tildes(w.lower()).strip(",.")
+        if len(base) >= 6 and base not in _FORMAS_CANONICAS:
+            cerca = difflib.get_close_matches(base, _FORMAS_CANONICAS, n=1, cutoff=0.85)
+            # NO es un typo si es la misma palabra en plural («capsulas» → «capsula» perdía la
+            # ese): el plural es correcto y se deja tal cual.
+            if cerca and not base.startswith(cerca[0]):
+                salida.append(cerca[0])
+                continue
+        salida.append(w)
+    return " ".join(salida)
+
+
 def _singularizar(termino: str) -> str:
     """Pasa al singular la última palabra que lo parezca («polivitaminicos» → «polivitaminico»).
 
