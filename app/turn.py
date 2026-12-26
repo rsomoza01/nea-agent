@@ -3092,6 +3092,14 @@ async def _tool_loop(
         # los que cabían —a un producto equivocado— y el resto se perdía en silencio.
         # Ver `_opciones_no_encajan`.
         if _opciones_no_encajan(eleccion_prev, runtime.last_options):
+            # ANTES DE DEVOLVER LA PREGUNTA: si el mensaje NOMBRA una de las opciones de la
+            # lista actual, manda el nombre. «Quiero 1 caja de la opción 3. Logat» — el 3 era
+            # de la lista de cinco, «Logat» es la única opción que queda (provider 36,
+            # 2026-12-26 11:03).
+            _por_nombre = _eleccion_por_un_solo_nombre(user_text, runtime.last_options)
+            if _por_nombre:
+                eleccion_prev = _por_nombre
+        if _opciones_no_encajan(eleccion_prev, runtime.last_options):
             logger.warning(
                 "backstop carrito (pre-LLM): las opciones %s no caben en la lista actual "
                 "(%d) — NO se agrega nada, pido aclaración",
