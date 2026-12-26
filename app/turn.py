@@ -3166,6 +3166,22 @@ async def _tool_loop(
                 ) or _extraer_eleccion_por_nombre(
                     user_text, getattr(runtime, "last_options", None)
                 )
+                # AFIRMACIÓN SECA A LA PREGUNTA DE AGREGAR: con UNA sola opción ofrecida, el
+                # «sí» del cliente ES esa opción (una caja). Antes no se resolvía porque el
+                # parser pide número o nombre, y el carrito quedaba vacío.
+                if (
+                    not elecciones
+                    and len(getattr(runtime, "last_options", None) or []) == 1
+                    and _es_afirmacion_seca(user_text)
+                    and not _hay_pregunta_de_entrega(runtime)
+                    and _pregunta_por_agregar(messages)
+                ):
+                    elecciones = [(1, 1)]
+                    logger.info(
+                        "backstop carrito: «%s» confirma la única opción ofrecida (%s) — 1 caja",
+                        (user_text or "")[:20],
+                        (runtime.last_options[0] or {}).get("producto"),
+                    )
                 if elecciones and _hay_pregunta_de_entrega(runtime):
                     logger.info(
                         "backstop carrito: '%s' responde a la pregunta de ENTREGA — "
@@ -3175,6 +3191,15 @@ async def _tool_loop(
                     elecciones = None
                 # MISMA REGLA que en el pre-LLM: si los números citados no caben en la
                 # lista actual, el cliente está leyendo OTRA lista → nada se agrega.
+                if elecciones and _opciones_no_encajan(elecciones, runtime.last_options):
+                    # Antes de devolverle la pregunta: si el mensaje NOMBRA una opción de la
+                    # lista actual, se resuelve por nombre («Quiero 1 caja de la opción 3.
+                    # Logat» → el 3 era de la lista anterior, pero «Logat» es la opción 1).
+                    _por_nombre = _eleccion_por_un_solo_nombre(
+                        user_text, runtime.last_options
+                    )
+                    if _por_nombre:
+                        elecciones = _por_nombre
                 if elecciones and _opciones_no_encajan(elecciones, runtime.last_options):
                     logger.warning(
                         "backstop carrito: las opciones %s no caben en la lista actual "
@@ -5173,6 +5198,50 @@ _UNIDADES_MEDIDA = re.compile(
 )
 
 
+def _eleccion_por_un_solo_nombre(
+    texto: str, opciones: list[dict] | None
+) -> list[tuple[int, int]] | None:
+    """La opción que el cliente NOMBRA cuando su número no encaja en la lista actual.
+
+    Caso real (provider 36, 2026-12-26 11:03): tras acotar a una presentación, el cliente
+    escribió «Quiero 1 caja de la opción 3. Logat» — el 3 era de la lista ANTERIOR (de cinco),
+    así que el guard contestaba «esas opciones no coinciden con la última lista». Pero el
+    mensaje sí nombra el producto: con un solo nombre que case, se resuelve por nombre y no se
+    le devuelve la pregunta.
+    """
+    if not texto or not opciones:
+        return None
+    t = _normalizar_tildes(texto.lower())
+    if not re.search(r"\b(?:quiero|queria|quería|necesito|dame|deme|agrega|agregame|"
+                     r"agrégame|ponme|llevo|me\s+llevo)\b", t):
+        return None
+    # CUALQUIER palabra distintiva del título, no solo `_clave_de_opcion`: esa devuelve la
+    # MOLÉCULA («alprazolam») y el cliente nombra la MARCA («Logat»).
+    elegidas = []
+    for i, p in enumerate(opciones):
+        if not isinstance(p, dict):
+            continue
+        titulo = _normalizar_tildes(str(p.get("producto") or p.get("nombre") or "").lower())
+        if any(
+            len(w) >= 4
+            and w not in _PRESENTACION_T
+            and w not in _MULETILLAS_T
+            and re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", t)
+            for w in re.split(r"[^a-z0-9]+", titulo)
+            if w
+        ):
+            elegidas.append(i + 1)
+    if len(elegidas) != 1:
+        return None
+    m = re.search(r"\b(\d{1,2})\s*(?:cajas?|unidades?|frascos?|tarros?)\b", t)
+    cantidad = int(m.group(1)) if m and 0 < int(m.group(1)) <= 20 else 1
+    logger.info(
+        "selección por nombre con número que no encaja: opción %d (%s) x%d",
+        elegidas[0], str((opciones[elegidas[0] - 1] or {}).get("producto"))[:40], cantidad,
+    )
+    return [(cantidad, elegidas[0])]
+
+
 def _opciones_no_encajan(
     elecciones: list[tuple[int, int]] | None, opciones: list[dict[str, Any]] | None
 ) -> bool:
@@ -5321,6 +5390,42 @@ def _es_consulta_sin_compra(texto: str) -> bool:
     if not _RE_PIDE_PRECIO.search(t):
         return False
     return not _RE_SENAL_DE_COMPRA.search(t)
+
+
+_RE_AFIRMACION_SECA = re.compile(
+    r"^\s*(?:si|sí|sii+|sip|dale|ok|okay|okey|claro|por\s*favor|porfa|de\s*una|"
+    r"listo|correcto|exacto|eso|perfecto|va|vale|quiero|si\s+por\s*favor)[\s.!¡]*$",
+    re.IGNORECASE,
+)
+
+
+def _es_afirmacion_seca(texto: str) -> bool:
+    """«Si.», «sí», «dale», «ok» — una afirmación sin número ni nombre de producto.
+
+    Caso real (provider 36, 2026-12-26 11:00): el agente preguntó «¿Te aparto 1 caja de
+    ALPRAZOLAM LOGAT 2 MG ($6,00)?» y el cliente contestó «Si.». Ni número ni nombre: la
+    selección no se resolvía y el carrito seguía vacío («Todavía no tienes nada en el
+    pedido»).
+    """
+    return bool(_RE_AFIRMACION_SECA.match(_normalizar_tildes((texto or "").strip())))
+
+
+def _pregunta_por_agregar(messages: list[dict]) -> bool:
+    """¿El último mensaje del asistente ofreció/pidió agregar el producto al carrito?"""
+    for m in reversed(messages or []):
+        if m.get("role") != "assistant":
+            continue
+        texto = _normalizar_tildes(str(m.get("content") or "").lower())
+        if not texto.strip():
+            return False
+        return bool(
+            re.search(
+                r"\b(?:te\s+aparto|te\s+agrego|te\s+lo\s+agrego|agrego|aparto|"
+                r"cajas?\s+de\s+la\s+opci|quieres\s+que\s+lo\s+agrege|lo\s+agrego)\b",
+                texto,
+            )
+        )
+    return False
 
 
 def _extraer_eleccion_por_nombre(
