@@ -2753,6 +2753,38 @@ async def _tool_loop(
                     MENSAJE_HANDOFF_CONFIRMADO,
                 )
                 return None
+        # EL «SÍ» ACEPTA LA OFERTA QUE EL AGENTE ACABA DE HACER. Preguntó «¿Te aparto 1 caja
+        # de ALPRAZOLAM LOGAT 2 MG ($6,00)?» y el cliente contestó «Si.», y este guard le
+        # respondió «Todavía no tienes nada en el pedido» (provider 36, 2026-12-26 11:02).
+        # Con UNA sola opción ofrecida, el sí ES esa opción.
+        _una_sola = list(getattr(runtime, "last_options", None) or [])
+        if len(_una_sola) == 1 and _pregunta_por_agregar(messages):
+            _prod = _una_sola[0] or {}
+            logger.info(
+                "carrito vacío + «sí» a la oferta: agrego 1 caja de %s",
+                _prod.get("producto"),
+            )
+            _args = {
+                "productId": _prod.get("productId"),
+                "producto": _prod.get("producto") or "",
+                "cantidad": 1,
+                "presentacion": _prod.get("presentacion") or "",
+                "laboratorio": _prod.get("laboratorio") or "",
+            }
+            if _prod.get("precio") is not None:
+                _args["precioUsd"] = _prod["precio"]
+            if _prod.get("precioBs") is not None:
+                _args["precioBs"] = _prod["precioBs"]
+            await runtime.execute("agregar_al_carrito", _args)
+            _usd = _prod.get("precio")
+            _precio_txt = f" (${_fmt_ve(_usd)})" if isinstance(_usd, (int, float)) else ""
+            _resp = (
+                f"Listo ✅ Te agregué 1 caja de *{_prod.get('producto')}*{_precio_txt}.\n\n"
+                "¿Buscamos otro medicamento o cerramos el pedido con *LISTO*?"
+            )
+            await _send(ctx, runtime._conv.id, runtime._crm_conv_id, _resp)
+            await ctx.store.add_message(runtime._conv.id, "assistant", _resp)
+            return None
         logger.info("carrito vacío + confirmación: no hay pedido que confirmar — pido el medicamento")
         await _send(
             ctx, runtime._conv.id, runtime._crm_conv_id,
