@@ -5468,8 +5468,10 @@ def _es_afirmacion_seca(texto: str) -> bool:
 # «Todavía no tienes nada en el pedido 🙂» (Famifarma, 2026-12-26 15:34).
 _RE_OFRECE_ENCARGO = re.compile(
     r"\b(?:encargo\s+al\s+equipo|le\s+dejo\s+el\s+encargo|le\s+paso\s+el\s+encargo|"
-    r"lo\s+consulto\s+con\s+el\s+equipo|te\s+la\s+anoto|te\s+lo\s+anoto|"
-    r"lo\s+anoto|la\s+anoto|te\s+lo\s+consulto|lo\s+busco\s+con\s+(?:el\s+equipo|proveedores))\b",
+    r"consulto\s+con\s+el\s+equipo|te\s+(?:la|lo|las|los)\s+consulto|"
+    r"te\s+(?:la|lo|las|los)\s+anoto|(?:lo|la)\s+anoto|por\s+encargo|"
+    r"lo\s+busco\s+con\s+(?:el\s+equipo|proveedores)|"
+    r"se\s+puede(?:n)?\s+conseguir)\b",
     re.IGNORECASE,
 )
 
