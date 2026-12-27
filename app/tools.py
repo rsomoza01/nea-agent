@@ -3478,7 +3478,12 @@ class ToolRuntime:
         self.resultados_previos: dict[str, dict[str, Any]] = {}
         # Líneas del mensaje del cliente ya usadas para resolver una FORMA. Una línea
         # contesta por un solo medicamento (ver `_forma_del_pedido`).
-        self.lineas_forma_usadas: set[str] = set()
+        # línea del mensaje → medicamento (clave) que YA la usó para su forma. Antes era un
+        # `set` de líneas y la segunda búsqueda del MISMO medicamento en el turno se quedaba sin
+        # forma pedida: «Diclofenac inyectable» → 1 ampolla; el modelo volvía a buscar
+        # «diclofenac» y recibía las 9 presentaciones (tabletas, gel, crema, colirio), que además
+        # reemplazaban `last_options` (provider 36, 2026-12-26 17:13).
+        self.lineas_forma_usadas: dict[str, str] = {}
         # Último término consultado con buscar_medicamento (para re-consultar
         # cuando el cliente refina con miligramo/marca sin repetir el nombre).
         self.last_term = ""
@@ -6726,7 +6731,22 @@ class ToolRuntime:
                 continue
             familia, etiqueta = _forma_pedida(linea)
             if familia:
-                self.lineas_forma_usadas.add(marca_linea)
+                self.lineas_forma_usadas[marca_linea] = clave[0]
+                return familia, etiqueta
+        # SEGUNDA VUELTA: la línea que YA usó ESTE MISMO medicamento. Sin esto, la segunda
+        # búsqueda del mismo término en el turno se quedaba sin forma pedida: «Diclofenac
+        # inyectable» daba 1 ampolla y el siguiente «diclofenac» devolvía las 9 presentaciones
+        # —tabletas, gel, crema, colirio— y reemplazaba `last_options` (provider 36,
+        # 2026-12-26 17:13). Se prefiere siempre una línea libre, para no romper el caso de dos
+        # medicamentos distintos escritos en líneas distintas.
+        for linea in re.split(r"[\n;,]|\s+y\s+", texto):
+            if clave[0] not in _normalizar_tildes(linea.lower()):
+                continue
+            marca_linea = _normalizar_tildes(linea.strip().lower())
+            if self.lineas_forma_usadas.get(marca_linea) != clave[0]:
+                continue
+            familia, etiqueta = _forma_pedida(linea)
+            if familia:
                 return familia, etiqueta
         return None, None
 
