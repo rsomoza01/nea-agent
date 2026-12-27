@@ -46,3 +46,34 @@ def test_dos_medicamentos_en_lineas_distintas_conservan_su_forma():
     assert rt._forma_del_pedido("buscapina") == ("inyectable", "inyectable")
     # la segunda búsqueda toma la OTRA línea (grageas), no reusa la primera
     assert rt._forma_del_pedido("buscapina")[0] != "inyectable"
+
+
+def test_el_termino_y_la_linea_pueden_escribirse_distinto():
+    """El cliente escribe «Diclofenac» y el modelo busca «diclofenaco»: misma palabra.
+
+    Con `in` a secas no casaban, la forma pedida se perdía y la lista salía con las nueve
+    presentaciones (Famifarma, 2026-12-26 21:52).
+    """
+    rt = ToolRuntime.__new__(ToolRuntime)
+    rt.texto_cliente = "Buenas tardes, por favor disponen Diclofenac inyectable y precio"
+    rt.lineas_forma_usadas = {}
+    assert rt._forma_del_pedido("diclofenaco") == ("inyectable", "inyectable")
+
+
+def test_la_red_de_seguridad_recorta_la_lista_a_la_forma_pedida():
+    from app.turn import _acotar_lista_a_la_forma
+
+    texto = (
+        "Sí, tengo diclofenaco inyectable 👇\n\nDICLOFENACO\n"
+        "💊 1. DICLOFENAC POTASICO 50MG X10 TAB VO DROTAFARMA\n   $0,40  |  Bs 379,69\n"
+        "💊 2. DICLOFENAC SODICO 75MG/3 ML IM-IV X1 AMP VITALIS\n   $0,90  |  Bs 854,30\n"
+        "💊 3. DICLOFENAC GEL 1% 20 GR DROTAFARMA\n   $2,02  |  Bs 1.913,89\n"
+        "💊 4. DICLOFENAC SOD CAMPAL 50GR CREMA MEYER\n   $13,11  |  Bs 12.440,31\n\n"
+        "👉 Para agregar al carrito: quiero X cajas de la opción Z"
+    )
+    recortado = _acotar_lista_a_la_forma(texto, "inyectable")
+    assert recortado.count("💊") == 1
+    assert "AMP" in recortado
+    assert "TAB" not in recortado and "GEL" not in recortado and "CREMA" not in recortado
+    # el precio de la opción que se fue tampoco queda
+    assert "379,69" not in recortado and "854,30" in recortado

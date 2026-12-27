@@ -1496,6 +1496,14 @@ async def run_turn(
             )
             final_text += "\n\n" + MENSAJE_SUGERIDO_CARRITO
 
+    # RED DE SEGURIDAD DE LA FORMA FARMACÉUTICA: si el cliente pidió «inyectable», la lista no
+    # puede traer tabletas, gel ni crema. Va aquí, sobre el texto final, porque el filtro de la
+    # búsqueda depende del término que use el modelo.
+    if final_text:
+        _fam_pedida, _etq_pedida = _forma_pedida(user_text or "")
+        if _fam_pedida:
+            final_text = _acotar_lista_a_la_forma(final_text, _fam_pedida)
+
     # EL PIE SOLO SI HAY ALGO QUE AGREGAR. El pie puede venir del backstop de arriba o
     # del propio LLM (que lo copia del historial): en ambos casos sobra cuando la
     # respuesta no ofrece ningún medicamento con precio.
@@ -13549,6 +13557,67 @@ def _mostro_lista_numerada(texto: str) -> bool:
     if re.search(r"💊\s*1[.)]", t):
         return True
     return bool(re.search(r"(?m)^\s*1[.)]\s+\S", t))
+
+
+def _acotar_lista_a_la_forma(texto: str, familia: str | None) -> str:
+    """RED DE SEGURIDAD: deja en la lista SOLO la forma farmacéutica que pidió el cliente.
+
+    El filtro bueno vive en la búsqueda (`_aplicar_forma`), pero depende de que el término
+    buscado y la línea del mensaje compartan palabra: si el cliente escribe «Diclofenac
+    inyectable» y el modelo busca «diclofenaco», la forma se perdía y la lista salía con las
+    nueve presentaciones (tabletas, gel, crema, colirio) — provider 36 y Famifarma,
+    2026-12-26 21:52. Aquí se recorta sobre el texto final, que no depende del modelo.
+
+    Solo quita las presentaciones de OTRA forma conocida; las que no dicen su forma en el
+    título se quedan, y si al final no quedaría ninguna se devuelve el texto intacto.
+    """
+    if not texto or not familia or "💊" not in texto:
+        return texto
+    lineas = texto.split("\n")
+    salida: list[str] = []
+    quitadas = 0
+    quedan = 0
+    i = 0
+    while i < len(lineas):
+        m = re.match(r"^\s*💊\s*\d+\.\s*(.+)$", lineas[i])
+        if not m:
+            salida.append(lineas[i])
+            i += 1
+            continue
+        etiqueta = _etiqueta_de_forma(m.group(1))
+        fam_producto = _FAMILIA_DE_FORMA.get(etiqueta) if etiqueta else None
+        if fam_producto and fam_producto != familia:
+            quitadas += 1
+            i += 1
+            # la línea del precio pertenece a la opción que se va
+            if i < len(lineas) and re.match(r"^\s*\$", lineas[i]):
+                i += 1
+            continue
+        quedan += 1
+        salida.append(lineas[i])
+        i += 1
+    if not quitadas or not quedan:
+        if quitadas and not quedan:
+            logger.info(
+                "forma: %d presentación(es) de otra forma — se dejan (no quedaría ninguna)",
+                quitadas,
+            )
+        return texto
+    # Renumerar las opciones que quedaron.
+    n = 0
+    renumerado: list[str] = []
+    for ln in salida:
+        m = re.match(r"^(\s*💊\s*)\d+(\.\s*.*)$", ln)
+        if m:
+            n += 1
+            renumerado.append(f"{m.group(1)}{n}{m.group(2)}")
+        else:
+            renumerado.append(ln)
+    logger.info(
+        "forma: %d presentación(es) fuera de la forma pedida (%s) — lista recortada a %d",
+        quitadas, familia, quedan,
+    )
+    return "\n".join(renumerado)
 
 
 def _variante_sin_repetir(runtime: Any) -> str:

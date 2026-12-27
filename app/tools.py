@@ -2464,6 +2464,30 @@ def _sin_crema_dental(texto: str) -> str:
     return re.sub(r"\bcremas?\s+dental(es)?\b|\bcremas?\s+dentifric[ao]s?\b", " ", t)
 
 
+def _raiz_de_palabra(palabra: str) -> str:
+    """Raíz para comparar el término con la línea del mensaje: 6 letras.
+
+    «diclofenaco» y «diclofenac» son la misma palabra escrita distinto (el cliente escribe la
+    marca en inglés y el modelo busca la castellana): con `in` a secas no casaban y la forma
+    pedida se perdía — 9 presentaciones de diclofenaco en vez de la ampolla.
+    """
+    w = _normalizar_tildes((palabra or "").lower()).strip(" -.,;:()[]")
+    return w[:6] if len(w) >= 6 else w
+
+
+def _linea_menciona(linea: str, palabra: str) -> bool:
+    """¿La línea nombra ese medicamento? Compara por raíz, no por subcadena exacta."""
+    raiz = _raiz_de_palabra(palabra)
+    if not raiz:
+        return False
+    normalizada = _normalizar_tildes((linea or "").lower())
+    if raiz in normalizada:
+        return True
+    return any(
+        _raiz_de_palabra(w) == raiz for w in re.split(r"[^a-z0-9]+", normalizada) if w
+    )
+
+
 def _forma_pedida(texto: str) -> tuple[str | None, str | None]:
     """(familia, etiqueta) de la forma que pide el cliente; (None, None) si no pide ninguna.
 
@@ -6724,7 +6748,7 @@ class ToolRuntime:
         # ('inyectable') y el aviso "no tengo grageas" no salía nunca (medido en vivo,
         # provider 05, 2026-11-08).
         for linea in re.split(r"[\n;,]|\s+y\s+", texto):
-            if clave[0] not in _normalizar_tildes(linea.lower()):
+            if not _linea_menciona(linea, clave[0]):
                 continue
             marca_linea = _normalizar_tildes(linea.strip().lower())
             if marca_linea in self.lineas_forma_usadas:
@@ -6740,7 +6764,7 @@ class ToolRuntime:
         # 2026-12-26 17:13). Se prefiere siempre una línea libre, para no romper el caso de dos
         # medicamentos distintos escritos en líneas distintas.
         for linea in re.split(r"[\n;,]|\s+y\s+", texto):
-            if clave[0] not in _normalizar_tildes(linea.lower()):
+            if not _linea_menciona(linea, clave[0]):
                 continue
             marca_linea = _normalizar_tildes(linea.strip().lower())
             if self.lineas_forma_usadas.get(marca_linea) != clave[0]:
