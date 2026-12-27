@@ -5476,12 +5476,24 @@ _RE_OFRECE_ENCARGO = re.compile(
 )
 
 
+# …y también cuenta si el último mensaje fue una NEGATIVA de disponibilidad. El cliente
+# contesta «Sí» a un «⚠️ No tengo VÁLVULA HEIMLICH», y ese «Sí» no puede significar «confirmo
+# mi pedido»: significa «búscamela / anótala». Sin esto le respondía «Todavía no tienes nada en
+# el pedido 🙂» (Famifarma, 2026-12-27 00:53, la variante sin la pregunta de encargo).
+_RE_NEGATIVA_SIN_STOCK = re.compile(
+    r"(?:^|\n)\s*(?:⚠️\s*)?no\s+(?:tengo|tenemos|manejo|manejamos|la\s+tengo|lo\s+tengo)\b"
+    r"|no\s+disponibles?\s+en\s+el\s+cat[aá]logo",
+    re.IGNORECASE,
+)
+
+
 def _ofrece_encargo(messages: list[dict]) -> bool:
-    """¿El último mensaje del asistente ofreció anotar el encargo al equipo?"""
+    """¿El último mensaje del asistente ofreció encargo al equipo, o negó tener el producto?"""
     for m in reversed(messages or []):
         if m.get("role") != "assistant":
             continue
-        return bool(_RE_OFRECE_ENCARGO.search(str(m.get("content") or "")))
+        texto = str(m.get("content") or "")
+        return bool(_RE_OFRECE_ENCARGO.search(texto) or _RE_NEGATIVA_SIN_STOCK.search(texto))
     return False
 
 

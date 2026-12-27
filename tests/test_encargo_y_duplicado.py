@@ -32,6 +32,18 @@ def test_la_oferta_de_encargo_se_reconoce():
     assert not _ofrece_encargo(CIERRE)
 
 
+def test_una_negativa_de_disponibilidad_tambien_cuenta():
+    """El «Sí» a un «⚠️ No tengo VÁLVULA HEIMLICH» no confirma un pedido: pide que se busque."""
+    for texto in (
+        "⚠️ No tengo VÁLVULA HEIMLICH?. Lo que aparece con el mismo nombre genérico no es el "
+        "mismo producto, así que no te lo ofrezco.",
+        "⚠️ No disponibles en el catálogo: ISORGAN, DECOMED",
+    ):
+        assert _ofrece_encargo([{"role": "assistant", "content": texto}]), texto
+    # una lista de opciones NO es una negativa
+    assert not _ofrece_encargo([{"role": "assistant", "content": "Listo, aquí tienes las opciones de omeprazol 👇"}])
+
+
 def test_dos_mensajes_seguidos_no_abren_dos_turnos_a_la_vez():
     """El segundo flush espera a que termine el primero (no se duplica la respuesta)."""
     orden: list[str] = []
