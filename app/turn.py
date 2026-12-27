@@ -2753,6 +2753,18 @@ async def _tool_loop(
                     MENSAJE_HANDOFF_CONFIRMADO,
                 )
                 return None
+        # ¿EL «SÍ» ACEPTA UN ENCARGO AL EQUIPO? No es un pedido: es la anotación que el agente
+        # ofreció cuando el producto no está en el catálogo. Se anota y se pasa al equipo.
+        if _es_afirmacion_seca(user_text) and _ofrece_encargo(messages):
+            logger.info("encargo ofrecido + «sí»: anoto el encargo y paso al equipo")
+            await _safe_handoff(ctx, str(runtime._crm_conv_id), "modelo")
+            _resp = (
+                "Listo ✅ Ya le dejé el encargo al equipo de la farmacia con lo que me pediste.\n\n"
+                "Te escriben por aquí mismo en cuanto lo confirmen. ¿Buscamos algo más?"
+            )
+            await _send(ctx, runtime._conv.id, runtime._crm_conv_id, _resp)
+            await ctx.store.add_message(runtime._conv.id, "assistant", _resp)
+            return None
         # EL «SÍ» ACEPTA LA OFERTA QUE EL AGENTE ACABA DE HACER. Preguntó «¿Te aparto 1 caja
         # de ALPRAZOLAM LOGAT 2 MG ($6,00)?» y el cliente contestó «Si.», y este guard le
         # respondió «Todavía no tienes nada en el pedido» (provider 36, 2026-12-26 11:02).
@@ -5448,6 +5460,27 @@ def _es_afirmacion_seca(texto: str) -> bool:
     pedido»).
     """
     return bool(_RE_AFIRMACION_SECA.match(_normalizar_tildes((texto or "").strip())))
+
+
+# EL AGENTE OFRECIÓ ANOTAR EL ENCARGO AL EQUIPO. «¿Te la anoto?», «¿Lo anoto así?»,
+# «le dejo el encargo al equipo». El cliente contesta «Sí» y ese «Sí» NO es la confirmación de
+# un pedido: es aceptar el encargo. Antes caía en el guard de carrito vacío y le respondía
+# «Todavía no tienes nada en el pedido 🙂» (Famifarma, 2026-12-26 15:34).
+_RE_OFRECE_ENCARGO = re.compile(
+    r"\b(?:encargo\s+al\s+equipo|le\s+dejo\s+el\s+encargo|le\s+paso\s+el\s+encargo|"
+    r"lo\s+consulto\s+con\s+el\s+equipo|te\s+la\s+anoto|te\s+lo\s+anoto|"
+    r"lo\s+anoto|la\s+anoto|te\s+lo\s+consulto|lo\s+busco\s+con\s+(?:el\s+equipo|proveedores))\b",
+    re.IGNORECASE,
+)
+
+
+def _ofrece_encargo(messages: list[dict]) -> bool:
+    """¿El último mensaje del asistente ofreció anotar el encargo al equipo?"""
+    for m in reversed(messages or []):
+        if m.get("role") != "assistant":
+            continue
+        return bool(_RE_OFRECE_ENCARGO.search(str(m.get("content") or "")))
+    return False
 
 
 def _pregunta_por_agregar(messages: list[dict]) -> bool:

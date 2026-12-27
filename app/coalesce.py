@@ -21,6 +21,13 @@ class Coalescer:
         self._on_flush = on_flush
         self._buffers: dict[str, list[Any]] = {}
         self._timers: dict[str, asyncio.Task[None]] = {}
+        # UN TURNO A LA VEZ POR IDENTIDAD. El debounce agrupa los mensajes que llegan dentro de
+        # la ventana, pero un mensaje que llega MIENTRAS el turno anterior está corriendo (un
+        # turno tarda 5-20 s y la ventana es de 6 s) abría un segundo turno en paralelo con el
+        # mismo historial: los dos redactaban lo mismo y el cliente recibía la respuesta
+        # DUPLICADA. Visto con Famifarma el 2026-12-26 15:33: «La bolsa tampoco la tengo en
+        # catálogo… ¿Lo anoto así?» llegó dos veces idéntico.
+        self._locks: dict[str, asyncio.Lock] = {}
 
     def add(self, identity: str, item: Any) -> None:
         """Acumula un mensaje y (re)inicia el timer de la identidad."""
@@ -39,8 +46,13 @@ class Coalescer:
         self._timers.pop(identity, None)
         if not items:
             return
+        lock = self._locks.setdefault(identity, asyncio.Lock())
+        if lock.locked():
+            logger.info("coalesce: %s ya tiene un turno en curso — este espera su turno",
+                        identity)
         try:
-            await self._on_flush(identity, items)
+            async with lock:
+                await self._on_flush(identity, items)
         except Exception:
             # El turno jamás debe tumbar el loop (Constitución IV).
             logger.exception("coalesce: el turno de %s falló", identity)
