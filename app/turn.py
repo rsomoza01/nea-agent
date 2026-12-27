@@ -1501,7 +1501,10 @@ async def run_turn(
     # búsqueda depende del término que use el modelo.
     if final_text:
         _fam_pedida, _etq_pedida = _forma_pedida(user_text or "")
-        if _fam_pedida:
+        # SOLO CON UN MEDICAMENTO EN EL MENSAJE. En «diclofenac inyectable y omeprazol 20 mg» la
+        # forma (inyectable) es de UNO de los dos: recortar la lista entera borraría el omeprazol.
+        _varios = _medicamentos_enumerados(user_text or "") or _terminos_por_lineas(user_text or "")
+        if _fam_pedida and len(_varios) <= 1:
             final_text = _acotar_lista_a_la_forma(final_text, _fam_pedida)
 
     # EL PIE SOLO SI HAY ALGO QUE AGREGAR. El pie puede venir del backstop de arriba o
