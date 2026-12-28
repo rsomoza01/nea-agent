@@ -12841,6 +12841,28 @@ def _separar_dos_nombres(trozo: str) -> list[str]:
     return [" ".join(toks[:i2]), " ".join(toks[i2:])]
 
 
+# ACCESORIOS QUE ACOMPAÑAN A UNA AMPOLLA, NO MEDICAMENTOS. «tienen la becentacir en ampolla de
+# 250 mg CON EL AGUA LA JERINGA» producía el término «agua jeringa» y el agente cotizaba seis
+# jeringas y hasta una SEMAGLUTIDA prellenada de $190 (provider 36, 2026-12-28 12:00). Se
+# descartan SOLO si el mensaje trae otro término de verdad: preguntar por jeringas a secas
+# sigue siendo una consulta válida.
+_ACCESORIOS_DE_APLICACION = {
+    "jeringa", "jeringas", "aguja", "agujas", "diluyente", "diluyentes", "solvente",
+    "solventes", "agua", "jelco", "jelcos", "macrogotero", "macrogoteros", "bureta",
+    "buretas", "sonda", "sondas", "cateter", "cateteres", "cubre", "cubrebotas",
+    "torunda", "torundas", "hisopo", "hisopos", "con", "el", "la", "los", "las", "y",
+    "de", "para", "su", "una", "un",
+}
+
+
+def _es_solo_accesorio_de_aplicacion(termino: str) -> bool:
+    palabras = {
+        w for w in re.split(r"[^a-z0-9]+", _normalizar_tildes((termino or "").lower()))
+        if len(w) >= 3 and not re.fullmatch(r"\d+(?:[.,]\d+)?(?:ml|cc|mg|g)?", w)
+    }
+    return bool(palabras) and palabras <= _ACCESORIOS_DE_APLICACION
+
+
 def _medicamentos_por_dosis(texto: str) -> list[str]:
     """Medicamentos de una lista escrita en UNA línea, sin comas ni saltos de línea.
 
@@ -12935,7 +12957,14 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
                 x = re.sub(r"^complejo(?:\s+b)?", "complejo b", x.strip(), flags=re.IGNORECASE)
             if x and x not in out:
                 out.append(x)
-    return out
+    # EL AGUA Y LA JERINGA NO SON MEDICAMENTOS cuando el mensaje pide otra cosa.
+    _reales = [x for x in out if not _es_solo_accesorio_de_aplicacion(x)]
+    if _reales and len(_reales) < len(out):
+        logger.info(
+            "troceo por dosis: se descarta %s (accesorio de aplicación, no medicamento)",
+            [x for x in out if x not in _reales],
+        )
+    return _reales or out
 
 
 _INICIO_DE_ITEM = frozenset({

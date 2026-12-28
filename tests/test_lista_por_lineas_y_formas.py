@@ -70,3 +70,21 @@ def test_el_encabezado_corrige_el_typo_de_la_forma():
     # los nombres de fármaco no se tocan
     for nombre in ("losartan 50 mg", "metformina 850", "insulina glargina", "sertralina 50 mg"):
         assert _corregir_forma_farmaceutica(nombre) == nombre
+
+
+def test_el_agua_y_la_jeringa_no_son_medicamentos():
+    """«…la becentacir en ampolla de 250 MG con el agua la jeringa» cotizaba 6 jeringas y una
+    semaglutida prellenada de $190 (provider 36, 2026-12-28 12:00)."""
+    from app.turn import _es_solo_accesorio_de_aplicacion, _medicamentos_por_dosis
+
+    terminos = _medicamentos_por_dosis(
+        "Buenas día una pregunta va como tienen la becentacir en ampolla de 250 MG "
+        "con el agua la jeringa"
+    )
+    assert "becentacir ampolla" in terminos
+    assert not any("jeringa" in t or "agua" in t for t in terminos), terminos
+    # los accesorios se reconocen…
+    assert _es_solo_accesorio_de_aplicacion("agua jeringa")
+    # …pero un producto de verdad no
+    assert not _es_solo_accesorio_de_aplicacion("alcohol absoluto")
+    assert not _es_solo_accesorio_de_aplicacion("gasa")
