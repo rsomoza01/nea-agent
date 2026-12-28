@@ -7069,10 +7069,19 @@ class ToolRuntime:
             return None, []
         normal = _normalizar_tildes(texto.lower())
         candidatos: list[str] = []
+        from app.turn import _ACCESORIOS_DE_APLICACION  # noqa: PLC0415 — import local
+
         for w in re.findall(r"[a-zñ][a-zñ0-9]{4,}", normal):
             if w in _MULETILLAS_CONVERSACION or w in _PALABRAS_FUNCIONALES:
                 continue
             if w in _PRESENTACION or w in _ATRIBUTOS_NO_PRODUCTO or w in _NO_PRODUCTO_COMUN:
+                continue
+            # EL AGUA NI LA JERINGA RESCATAN UNA BÚSQUEDA VACÍA. «tienen la becentacir en
+            # ampolla de 250 mg con el agua la jeringa»: Becentacir no está, el rescate
+            # encontraba 'jeringa' en el catálogo y cotizaba seis jeringas (y una semaglutida
+            # prellenada) como respuesta a una consulta de penicilina (provider 36,
+            # 2026-12-28 12:00).
+            if w in _ACCESORIOS_DE_APLICACION:
                 continue
             if w in _normalizar_tildes(nombre.lower()):
                 continue
