@@ -8695,6 +8695,15 @@ def _respuesta_de_la_sustitucion(runtime: object) -> str:
     term = str(
         getattr(runtime, "last_products_term", "") or getattr(runtime, "last_term", "") or ""
     ).strip()
+    # EL ENCABEZADO DE UNA SUSTITUCIÓN ES EL PRINCIPIO ACTIVO, NO LA MARCA PEDIDA:
+    # «Benutrex ampolla» encabezaba «BENUTREX» una lista de COMPLEJO B.
+    if getattr(runtime, "principio_activo_resuelto", None) and prods:
+        _primero = str(
+            (prods[0] or {}).get("producto") or (prods[0] or {}).get("nombre") or ""
+        ).strip()
+        _cabeza = re.split(r"\s*[Xx]\s*\d", _primero)[0].strip()
+        if _cabeza:
+            term = _cabeza
     lista = _formatear_lista_productos(prods, term)
     if not lista or "💊" not in lista:
         return ""
