@@ -28,3 +28,18 @@ def test_una_consulta_de_medicamento_no_se_confunde():
     for texto in ("precio del omeprazol 20", "quiero 2 cajas de la opción 3",
                   "tienen losartan de 100", "cuanto cuesta la amoxicilina"):
         assert not _es_pregunta_de_ubicacion(texto), texto
+
+
+def test_la_respuesta_de_delivery_no_ofrece_retiro():
+    """Preguntó por el delivery: se lo confirma y pide la dirección, sin la alternativa de retiro.
+
+    Caso real (2026-12-28 09:48): «Gracias 🫂 tienen servicio de delivery?» →
+    «¡Claro que sí! 🛵 Hacemos entregas a domicilio. ¿Me confirmas que quieres X y me pasas la
+    dirección…? Si prefieres, también puedes retirarlo en la farmacia.»
+    """
+    from pathlib import Path
+
+    fuente = (
+        Path(__file__).resolve().parents[1] / "app" / "turn.py"
+    ).read_text(encoding="utf-8")
+    assert "también puedes retirarlo en la farmacia" not in fuente

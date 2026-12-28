@@ -1039,11 +1039,14 @@ async def run_turn(
                     "backstop envío: petición de entrega sin producto — respondo al envío"
                 )
                 if _nombre_ult:
+                    # SIN LA ALTERNATIVA DE RETIRO. El cliente preguntó por el DELIVERY y esta
+                    # respuesta se lo confirma: cerrar ofreciéndole «también puedes retirarlo en
+                    # la farmacia» desdice lo que acaba de leer y deja dos caminos abiertos
+                    # (2026-12-28 09:48). Si quiere retirar, lo dice él.
                     _texto_env = (
                         "¡Claro que sí! 🛵 Hacemos entregas a domicilio.\n\n"
                         f"¿Me confirmas que quieres *{_nombre_ult}* y me pasas la "
-                        "dirección (calle, número, sector y una referencia)?\n"
-                        "Si prefieres, también puedes retirarlo en la farmacia."
+                        "dirección (calle, número, sector y una referencia)?"
                     )
                 else:
                     _texto_env = (
