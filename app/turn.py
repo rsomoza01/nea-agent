@@ -10578,6 +10578,47 @@ def _dedupe_por_nombre(products: list[dict]) -> list[dict]:
     return salida
 
 
+# PALABRAS QUE NO IDENTIFICAN UN PRINCIPIO ACTIVO. Un PA como «vitaminas del complejo b»
+# tiene UNA palabra específica («complejo b») y varias genéricas; exigir solo «vitaminas» deja
+# pasar cualquier multivitamínico.
+_PA_GENERICAS = {
+    "vitamina", "vitaminas", "minerales", "mineral", "suplemento", "suplementos",
+    "multivitaminas", "multivitaminico", "multivitaminicos", "nutrientes", "del", "de",
+    "la", "el", "los", "las", "y", "con", "para",
+}
+
+
+def _acotar_al_pa(productos: list[dict], consulta_pa: str) -> list[dict]:
+    """Deja solo los productos que traen las palabras ESPECÍFICAS del principio activo.
+
+    «vitaminas del complejo b» devolvía PROVIM «VITAMINAS Y MINERALES», PRENATALES, NATURISTIK y
+    CENTAB-BETA — multivitamínicos que solo comparten la palabra genérica «vitaminas» — y dejaba
+    fuera NEUROMIX COMPLEJO B X3 AMP, que es lo que el cliente pedía (provider 36, 2026-12-26).
+    """
+    clave = [
+        w for w in _normalizar_tildes((consulta_pa or "").lower()).split()
+        if len(w) >= 2 and w not in _PA_GENERICAS
+    ]
+    if not clave:
+        return productos
+    dentro = [
+        p for p in productos
+        if all(
+            w in _normalizar_tildes(
+                str(p.get("producto") or p.get("nombre") or "").lower()
+            )
+            for w in clave
+        )
+    ]
+    if dentro and len(dentro) < len(productos):
+        logger.info(
+            "pre-vuelo: PA '%s' — se descartan %d producto(s) que solo compartían palabra "
+            "genérica",
+            consulta_pa, len(productos) - len(dentro),
+        )
+    return dentro or productos
+
+
 async def _prevuelo_principio_activo(
     ctx: object,
     provider_id: str,
@@ -10627,6 +10668,13 @@ async def _prevuelo_principio_activo(
     productos = filtrar_relevantes(
         consulta_pa, _dedupe_por_nombre(por_pa.get("products") or []), permitir_typo=False
     )
+    productos = _acotar_al_pa(productos, consulta_pa)
+    # LA FORMA QUE PIDIÓ EL CLIENTE MANDA TAMBIÉN AQUÍ. «Benutrex ampolla» → el pre-vuelo
+    # ofrecía comprimidos y cápsulas de un multivitamínico (provider 36, 2026-12-26 18:12)
+    # cuando el catálogo SÍ tiene complejo B en ampolla (NEUROMIX COMPLEJO B X3 AMP I.M).
+    _forma_cliente = _forma_pedida(user_text or "")
+    if _forma_cliente[0]:
+        productos, _aviso_f = _aplicar_forma(productos, term, _forma_cliente)
     if not productos:
         logger.info("pre-vuelo: '%s' → %s sin presentaciones en el catálogo", term, d["pas"])
         return "", []
