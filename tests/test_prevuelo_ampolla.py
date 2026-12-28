@@ -39,3 +39,11 @@ def test_el_pa_generico_no_deja_pasar_multivitaminicos():
 def test_si_no_hay_ninguno_que_case_no_se_vacia():
     """Mejor dejar la lista como vino que quedarse sin nada."""
     assert _acotar_al_pa(PRODUCTOS, "sacarosa") == PRODUCTOS
+
+
+def test_el_filtro_por_palabra_especifica_del_pa():
+    from app.tools import _palabras_especificas_del_pa
+
+    assert _palabras_especificas_del_pa("vitaminas del complejo b") == ["complejo"]
+    assert _palabras_especificas_del_pa("sacubitrilo valsartan") == ["sacubitrilo", "valsartan"]
+    assert _palabras_especificas_del_pa("diclofenaco sodico") == ["diclofenaco"]

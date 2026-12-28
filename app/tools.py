@@ -2136,6 +2136,24 @@ _FORMA_ABREV: dict[str, str] = {
 }
 
 
+# Palabras de un PRINCIPIO ACTIVO que no identifican nada por sí solas: «vitaminas del
+# complejo b» tiene una específica («complejo») y el resto son genéricas. Exigir solo
+# «vitaminas» devuelve cualquier multivitamínico.
+_PA_GENERICAS_T = {
+    "vitamina", "vitaminas", "minerales", "mineral", "suplemento", "suplementos",
+    "multivitaminas", "multivitaminico", "multivitaminicos", "nutrientes", "del", "de",
+    "la", "el", "los", "las", "y", "con", "para", "acido", "sodico", "potasico",
+}
+
+
+def _palabras_especificas_del_pa(consulta_pa: str) -> list[str]:
+    """Palabras del principio activo que de verdad lo identifican (sin genéricas)."""
+    return [
+        w for w in _normalizar_tildes((consulta_pa or "").lower()).split()
+        if len(w) >= 3 and w not in _PA_GENERICAS_T
+    ]
+
+
 def _abreviar_formas_farmaceuticas(termino: str) -> str:
     """Cambia la forma escrita entera por la abreviatura del catálogo (SL, TAB, CAPS…)."""
     salida: list[str] = []
@@ -5555,11 +5573,21 @@ class ToolRuntime:
                     )
                 except Exception:  # noqa: BLE001
                     _d_pa = {}
-                _prods_pa = filtrar_relevantes(
-                    _consulta_pa,
-                    _dedupe_por_nombre(_d_pa.get("products") or []),
-                    permitir_typo=False,
-                )
+                # EL FILTRO DE RELEVANCIA SE EQUIVOCA CON UN PA GENÉRICO: en «vitaminas del
+                # complejo b» toma «vitaminas» como el fármaco y devuelve multivitamínicos
+                # (PROVIM, PRENATALES, NATURISTIK, CENTAB-BETA) en vez de las ampollas de
+                # COMPLEJO B (provider 36, 2026-12-26 18:12). Se exige la palabra ESPECÍFICA del
+                # PA cuando la hay.
+                _crudos_pa = _dedupe_por_nombre(_d_pa.get("products") or [])
+                _prods_pa = [
+                    pr for pr in _crudos_pa
+                    if all(
+                        w in _normalizar_tildes(
+                            str(pr.get("producto") or pr.get("nombre") or "").lower()
+                        )
+                        for w in _palabras_especificas_del_pa(_consulta_pa)
+                    )
+                ] or filtrar_relevantes(_consulta_pa, _crudos_pa, permitir_typo=False)
                 if _prods_pa:
                     logger.info(
                         "principio activo (temprano): '%s' es %s en el registro — %d "
