@@ -10495,7 +10495,15 @@ def _bloque_desde_registro(datos: list[dict]) -> str:
             disponibles = ", ".join(
                 re.sub(r"(\d)\.(\d)", r"\1,\2", d) for d in sorted(por_dosis)
             )
-            lineas.append(f"  Dosis que HAY en esta farmacia: {disponibles}.")
+            # NO ES INVENTARIO: `por_dosis` sale del registro sanitario (INHRR), no del
+            # catálogo de la farmacia. Decir «Dosis que HAY en esta farmacia» hacía que el
+            # agente prometiera «de eso tengo en 90 g» un salicilato que la farmacia NO tiene,
+            # y al pedirle el costo ya no había precio que dar (provider 36, 2026-12-28 10:35:
+            # «lafarcaina» → «de eso tengo en 90 g» → «¿de cuál producto quieres el precio?»).
+            lineas.append(
+                f"  Presentaciones que registra el INHRR (NO es el catálogo de la farmacia): "
+                f"{disponibles}."
+            )
             falta = bool(pedida) and not any(
                 pedida.replace(" ", "") == d.replace(" ", "") for d in por_dosis
             )
@@ -10506,9 +10514,9 @@ def _bloque_desde_registro(datos: list[dict]) -> str:
             # en tres corridas). Una frase cerrada la copia tal cual.
             _frase = f"No tengo {term.upper()}. Es {pa_txt.lower()}"
             if falta:
-                _frase += f"; de {pedida.lower()} no hay, y de eso tengo en {disponibles}"
+                _frase += f"; de {pedida.lower()} no hay, y en el registro figura en {disponibles}"
             else:
-                _frase += f"; de eso tengo en {disponibles}"
+                _frase += f"; en el registro figura en {disponibles}"
             lineas.append(f'  Frase EXACTA para empezar (cópiala tal cual): "{_frase}."')
         lineas.append(
             "  NUNCA cambies el principio activo por otro ni inventes una marca equivalente."
@@ -10517,7 +10525,10 @@ def _bloque_desde_registro(datos: list[dict]) -> str:
         return ""
     return (
         "REGISTRO OFICIAL DE MEDICAMENTOS (resuelto por el sistema con el registro sanitario; "
-        "NO lo adivines ni lo contradigas):\n" + "\n".join(lineas)
+        "NO lo adivines ni lo contradigas). OJO: el registro dice QUÉ EXISTE en el mercado, "
+        "NO qué tiene esta farmacia — «tengo» solo si el resultado de buscar_medicamento lo "
+        "confirma; si la búsqueda no lo trajo, di que no está en catálogo y ofrece anotar el "
+        "encargo al equipo, sin prometer presentaciones:\n" + "\n".join(lineas)
     )
 
 
