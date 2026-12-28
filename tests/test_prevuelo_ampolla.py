@@ -47,3 +47,12 @@ def test_el_filtro_por_palabra_especifica_del_pa():
     assert _palabras_especificas_del_pa("vitaminas del complejo b") == ["complejo"]
     assert _palabras_especificas_del_pa("sacubitrilo valsartan") == ["sacubitrilo", "valsartan"]
     assert _palabras_especificas_del_pa("diclofenaco sodico") == ["diclofenaco"]
+
+
+def test_la_muletilla_disponible_no_es_parte_del_nombre():
+    """«tendrá disponible Benutrex ampolla» → el aviso decía «No tengo DISPONIBLE BENUTREX»."""
+    from app.tools import _termino_para_mostrar, _termino_sin_forma
+
+    for texto in ("disponible benutrex ampolla", "tendrá disponible Benutrex ampolla"):
+        limpio = _termino_para_mostrar(_termino_sin_forma(texto) or texto).strip().upper()
+        assert limpio == "BENUTREX", limpio

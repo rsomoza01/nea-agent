@@ -603,6 +603,9 @@ _NO_PRODUCTO_COMUN = {
 }
 
 _MULETILLAS_CONVERSACION = {
+    # «tendrá disponible Benutrex ampolla» → el aviso decía «No tengo DISPONIBLE BENUTREX».
+    # No es parte del nombre del medicamento (provider 36, 2026-12-26).
+    "disponible", "disponibles", "disponibilidad", "tendra", "tendran", "tendras",
     # o sea / es decir
     "osea", "sea", "decir", "digo", "digamos",
     # verbos copulativos y de necesidad
@@ -6521,8 +6524,14 @@ class ToolRuntime:
                 for p in products
             )
             if _palabras and not all(w in _titulos for w in _palabras):
+                # SIN LA MULETILLA NI LA FORMA: «No tengo DISPONIBLE BENUTREX AMPOLLA» — el
+                # cliente escribió «tendrá disponible Benutrex ampolla» (provider 36,
+                # 2026-12-26). La forma ya la cubre `aviso_forma`.
+                _nombre_aviso = _termino_para_mostrar(
+                    _termino_sin_forma(nombre_pedido) or nombre_pedido
+                ).strip().upper() or nombre_pedido.strip().upper()
                 self.sustitucion_pa = (
-                    f"⚠️ No tengo {nombre_pedido.strip().upper()}. Por principio activo "
+                    f"⚠️ No tengo {_nombre_aviso}. Por principio activo "
                     f"({', '.join(self.principio_activo_resuelto)}) tengo:"
                 )
                 logger.info(
@@ -7259,7 +7268,18 @@ class ToolRuntime:
             )
         # Lista ya formateada (ordenada por precio, con 💊) para que el LLM la
         # cite literalmente en vez de inventar formato o datos.
-        lista = _formatear_lista_productos(products, termino or "Resultados")
+        # EL ENCABEZADO DE UNA SUSTITUCIÓN ES EL PRINCIPIO ACTIVO, NO LA MARCA QUE PIDIÓ EL
+        # CLIENTE. «Benutrex ampolla» encabezaba «BENUTREX» una lista de COMPLEJO B; se toma la
+        # cabeza del primer título, como ya hace el pre-vuelo.
+        _termino_lista = termino or "Resultados"
+        if getattr(self, "principio_activo_resuelto", None) and products:
+            _primero = str(
+                (products[0] or {}).get("producto") or (products[0] or {}).get("nombre") or ""
+            ).strip()
+            _cabeza = re.split(r"\s*[Xx]\s*\d", _primero)[0].strip()
+            if _cabeza:
+                _termino_lista = _cabeza
+        lista = _formatear_lista_productos(products, _termino_lista)
         # FORMATO OBLIGATORIO, con el cierre incluido. El agente corre con modelos
         # distintos (gpt-4o-mini, DeepSeek v4.1 Flash…): los más "creativos" reescribían la
         # lista —numerada con guiones, sin 💊, sin bloque de cierre— y el backstop tenía que
