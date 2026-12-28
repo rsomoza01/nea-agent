@@ -1839,7 +1839,16 @@ async def run_turn(
     # Si lo cotizado es OTRO fármaco del que pidió el cliente, se responde honesto.
     # Va DESPUÉS de las guardas QA: un fármaco equivocado pesa más que cualquier veto.
     if farmacia and final_text and runtime.last_products and not _parece_direccion(user_text):
-        _otro = _farmaco_distinto(user_text, runtime)
+        # LA SUSTITUCIÓN POR PRINCIPIO ACTIVO DEL REGISTRO OFICIAL NO ES «OTRO FÁRMACO».
+        # «Benutrex ampolla» no está en el catálogo; el registro resuelve que es vitaminas del
+        # complejo B y se ofrecen sus ampollas. Sin esta excepción, este guard (similitud 0.40
+        # entre «benutrex» y «complejo») borraba la oferta y contestaba «son cosas distintas»
+        # (provider 36, 2026-12-26 18:12).
+        _otro = (
+            None
+            if getattr(runtime, "principio_activo_resuelto", None)
+            else _farmaco_distinto(user_text, runtime)
+        )
         if _otro:
             # La FORMA pedida no sale en el aviso: "No tengo BUSCAPINA AMP" sobre un
             # 'buscapina amp' se lee como si existiera algo llamado "buscapina amp";
