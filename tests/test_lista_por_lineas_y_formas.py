@@ -88,3 +88,16 @@ def test_el_agua_y_la_jeringa_no_son_medicamentos():
     # …pero un producto de verdad no
     assert not _es_solo_accesorio_de_aplicacion("alcohol absoluto")
     assert not _es_solo_accesorio_de_aplicacion("gasa")
+
+
+def test_el_accesorio_solo_se_descarta_si_hay_otro_medicamento():
+    """«¿Tienen jeringas de 5 ml?» es una consulta válida; con otra cosa en el mensaje, no."""
+    from app.turn import _mensaje_trae_otro_medicamento
+
+    becentacir = (
+        "Buenas día una pregunta va como tienen la becentacir en ampolla de 250 MG "
+        "con el agua la jeringa"
+    )
+    assert _mensaje_trae_otro_medicamento(becentacir, "jeringa 250 mg")
+    assert not _mensaje_trae_otro_medicamento("tienen jeringas de 5 ml?", "jeringa 5 ml")
+    assert not _mensaje_trae_otro_medicamento("necesito jeringas", "jeringa")

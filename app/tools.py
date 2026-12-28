@@ -4721,6 +4721,33 @@ class ToolRuntime:
                     "medicamento. No lo busques ni lo anuncies como no disponible."
                 ),
             }
+        # EL AGUA Y LA JERINGA QUE ACOMPAÑAN A UNA AMPOLLA NO SON MEDICAMENTOS: el troceo
+        # producía «jeringa 250 mg» y el agente cotizaba seis jeringas y una semaglutida
+        # prellenada de $190 cuando el cliente preguntaba por la ampolla de Becentacir
+        # (provider 36, 2026-12-28 12:00). Solo se descarta si el mensaje trae otro
+        # medicamento: «¿tienen jeringas de 5 ml?» a secas sigue siendo una consulta válida.
+        from app.turn import (  # noqa: PLC0415 — import local para evitar el ciclo
+            _es_solo_accesorio_de_aplicacion,
+            _mensaje_trae_otro_medicamento,
+        )
+        if _es_solo_accesorio_de_aplicacion(nombre) and _mensaje_trae_otro_medicamento(
+            getattr(self, "texto_cliente", "") or "", nombre
+        ):
+            logger.info(
+                "buscar_medicamento: '%s' es un ACCESORIO de aplicación (agua, jeringa…) y el "
+                "mensaje pide otra cosa — no se busca",
+                nombre,
+            )
+            return {
+                "ok": False,
+                "error": "no_es_consulta_de_catalogo",
+                "detalle": (
+                    "Eso es un accesorio de aplicación (el agua, la jeringa), no el "
+                    "medicamento que pide el cliente. No lo busques ni cotes jeringas: "
+                    "responde por el medicamento y, si no lo tienes, ofrécele el encargo "
+                    "al equipo."
+                ),
+            }
         if getattr(self, "es_pregunta_de_ubicacion", False):
             logger.info(
                 "buscar_medicamento: '%s' — el cliente pregunta por la UBICACIÓN, no por un "

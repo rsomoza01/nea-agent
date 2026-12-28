@@ -12855,6 +12855,24 @@ _ACCESORIOS_DE_APLICACION = {
 }
 
 
+def _mensaje_trae_otro_medicamento(mensaje: str, termino: str) -> bool:
+    """¿El mensaje pide algo más que el accesorio? (para no descartar «¿tienen jeringas?»)."""
+    palabras = {
+        w for w in re.split(r"[^a-z0-9]+", _normalizar_tildes((mensaje or "").lower()))
+        if len(w) >= 4
+    }
+    del_termino = {
+        w for w in re.split(r"[^a-z0-9]+", _normalizar_tildes((termino or "").lower())) if w
+    }
+    resto = palabras - del_termino - {
+        "tienen", "tiene", "necesito", "quiero", "buenas", "buenos", "dias", "tardes",
+        "precio", "precios", "cuesta", "costo", "para", "como", "pregunta", "favor",
+        "porfa", "gracias", "hola", "disponible", "venden", "manejan", "tienen",
+    }
+    # «agua»/«jeringa»/«aguja» son accesorios: no cuentan como el otro medicamento.
+    return any(w not in _ACCESORIOS_DE_APLICACION for w in resto)
+
+
 def _es_solo_accesorio_de_aplicacion(termino: str) -> bool:
     palabras = {
         w for w in re.split(r"[^a-z0-9]+", _normalizar_tildes((termino or "").lower()))
