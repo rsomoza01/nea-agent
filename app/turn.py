@@ -10665,10 +10665,14 @@ async def _prevuelo_principio_activo(
         por_pa = await ctx.crm.get_products(provider_id, q=consulta_pa, limit=20)
     except Exception:  # noqa: BLE001
         return "", []
-    productos = filtrar_relevantes(
-        consulta_pa, _dedupe_por_nombre(por_pa.get("products") or []), permitir_typo=False
-    )
-    productos = _acotar_al_pa(productos, consulta_pa)
+    # EL FILTRO DE RELEVANCIA SE EQUIVOCA CON UN PA GENÉRICO: para «vitaminas del complejo b»
+    # toma «vitaminas» como el fármaco y se queda con los multivitamínicos (PROVIM, PRENATALES,
+    # NATURISTIK, CENTAB-BETA), descartando las ampollas de complejo B. Por eso el acotado por
+    # las palabras ESPECÍFICAS del PA se hace sobre los candidatos CRUDOS y manda si encuentra.
+    _crudos_pa = _dedupe_por_nombre(por_pa.get("products") or [])
+    productos = _acotar_al_pa(_crudos_pa, consulta_pa)
+    if not productos:
+        productos = filtrar_relevantes(consulta_pa, _crudos_pa, permitir_typo=False)
     # LA FORMA QUE PIDIÓ EL CLIENTE MANDA TAMBIÉN AQUÍ. «Benutrex ampolla» → el pre-vuelo
     # ofrecía comprimidos y cápsulas de un multivitamínico (provider 36, 2026-12-26 18:12)
     # cuando el catálogo SÍ tiene complejo B en ampolla (NEUROMIX COMPLEJO B X3 AMP I.M).
