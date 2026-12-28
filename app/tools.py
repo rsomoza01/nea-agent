@@ -3393,6 +3393,34 @@ async def _tokens_catalogo_por_prefijos(
     return tokens
 
 
+def _cabeza_comun_de_productos(productos: list[dict], max_palabras: int = 4) -> str:
+    """Palabras que TODOS los títulos comparten al principio: el nombre del principio activo.
+
+    «DECA LENTERMINA COMPLEJO B + LIDOCAINA» y «NEUROMIX COMPLEJO B» → «COMPLEJO B». Es el
+    encabezado de una sustitución por principio activo: la marca que pidió el cliente no
+    describe lo que se le ofrece (provider 36, 2026-12-26).
+    """
+    cabezas: list[list[str]] = []
+    for p in productos or []:
+        titulo = str((p or {}).get("producto") or (p or {}).get("nombre") or "").strip()
+        cabeza = re.split(r"\s*[Xx]\s*\d", titulo)[0].strip()
+        if cabeza:
+            cabezas.append(cabeza.split())
+    if not cabezas:
+        return ""
+    comunes = [
+        w for w in cabezas[0]
+        if all(
+            w.lower().strip("+.,") in {x.lower().strip("+.,") for x in c}
+            for c in cabezas[1:]
+        )
+    ]
+    salida = " ".join(comunes).strip(" +")
+    if not salida or len(salida) < 4:
+        return " ".join(cabezas[0][:max_palabras]).strip(" +")
+    return salida[:60]
+
+
 def _formatear_lista_productos(
     products: list[dict[str, Any]], titulo: str
 ) -> str:
@@ -7273,10 +7301,7 @@ class ToolRuntime:
         # cabeza del primer título, como ya hace el pre-vuelo.
         _termino_lista = termino or "Resultados"
         if getattr(self, "principio_activo_resuelto", None) and products:
-            _primero = str(
-                (products[0] or {}).get("producto") or (products[0] or {}).get("nombre") or ""
-            ).strip()
-            _cabeza = re.split(r"\s*[Xx]\s*\d", _primero)[0].strip()
+            _cabeza = _cabeza_comun_de_productos(products)
             if _cabeza:
                 _termino_lista = _cabeza
         lista = _formatear_lista_productos(products, _termino_lista)

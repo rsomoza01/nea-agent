@@ -56,3 +56,16 @@ def test_la_muletilla_disponible_no_es_parte_del_nombre():
     for texto in ("disponible benutrex ampolla", "tendrá disponible Benutrex ampolla"):
         limpio = _termino_para_mostrar(_termino_sin_forma(texto) or texto).strip().upper()
         assert limpio == "BENUTREX", limpio
+
+
+def test_el_encabezado_es_lo_que_comparten_los_titulos():
+    from app.tools import _cabeza_comun_de_productos
+
+    assert _cabeza_comun_de_productos([
+        {"producto": "DECA LENTERMINA COMPLEJO B + LIDOCAINA  X3 AMP I.M BIOTECH"},
+        {"producto": "NEUROMIX COMPLEJO B X3 AMP I.M LETI"},
+    ]) == "COMPLEJO B"
+    assert _cabeza_comun_de_productos([
+        {"producto": "SACUBITRILO/VALSARTAN 24,3MG/25.7MGx30 TAB DISTRILAB"},
+        {"producto": "SACUBITRILO/VALSARTAN 49MG/51MG X 30 TAB LETI"},
+    ]) == "SACUBITRILO/VALSARTAN"

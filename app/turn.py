@@ -48,6 +48,7 @@ from app.state import (
     utcnow,
 )
 from app.tools import (
+    _cabeza_comun_de_productos,
     _corregir_forma_farmaceutica,
     _sin_envase,
     _sin_posologia,
@@ -8698,10 +8699,7 @@ def _respuesta_de_la_sustitucion(runtime: object) -> str:
     # EL ENCABEZADO DE UNA SUSTITUCIÓN ES EL PRINCIPIO ACTIVO, NO LA MARCA PEDIDA:
     # «Benutrex ampolla» encabezaba «BENUTREX» una lista de COMPLEJO B.
     if getattr(runtime, "principio_activo_resuelto", None) and prods:
-        _primero = str(
-            (prods[0] or {}).get("producto") or (prods[0] or {}).get("nombre") or ""
-        ).strip()
-        _cabeza = re.split(r"\s*[Xx]\s*\d", _primero)[0].strip()
+        _cabeza = _cabeza_comun_de_productos(prods)
         if _cabeza:
             term = _cabeza
     lista = _formatear_lista_productos(prods, term)
