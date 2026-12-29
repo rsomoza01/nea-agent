@@ -262,6 +262,13 @@ class PgStore:
                     "DELETE FROM offered_slots WHERE conversation_id = $1",
                     conversation_id,
                 )
+                # EL CARRITO TAMBIÉN: tras el «reinicio» el agente agregaba una caja de un
+                # medicamento de la prueba anterior («✅ Agregado al carrito: ACETAMINOFEN…»
+                # en la línea de laboratorio, 2026-12-29).
+                await conn.execute(
+                    "DELETE FROM bot_cart WHERE conversation_id = $1",
+                    conversation_id,
+                )
                 await conn.execute(
                     """
                     UPDATE bot_conversation

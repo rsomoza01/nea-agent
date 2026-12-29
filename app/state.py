@@ -503,6 +503,10 @@ class MemoryStore:
         conv.last_options = None
         conv.last_options_at = None
         conv.contexto_at = None
+        try:
+            self.cart.pop(conversation_id, None)  # el carrito no sobrevive al reinicio
+        except Exception:  # noqa: BLE001 — el store en memoria puede no tener carrito
+            pass
 
     async def reset_conversation_por_crm(self, crm_conversation_id: str) -> int:
         hechas = 0
