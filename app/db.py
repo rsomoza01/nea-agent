@@ -242,14 +242,45 @@ class PgStore:
         )
 
     async def reset_conversation_por_crm(self, crm_conversation_id: str) -> int:
-        """Reinicia la conversación local que corresponde a una del CRM (devuelve cuántas)."""
-        rows = await self.pool.fetch(
-            "SELECT id FROM bot_conversation WHERE crm_conversation_id = $1",
-            str(crm_conversation_id),
-        )
-        for row in rows:
-            await self.reset_conversation(int(row["id"]))
-        return len(rows)
+        """Reinicia TODAS las conversaciones locales de una del CRM, en UNA sola transacción.
+
+        La línea de pruebas acumula cientos de identidades sintéticas en la misma conversación
+        del CRM: hacerlo una por una tardaba 20 s y el reset del CRM cortaba la conexión
+        (2026-12-29).
+        """
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                filas = await conn.fetch(
+                    "SELECT id FROM bot_conversation WHERE crm_conversation_id = $1",
+                    str(crm_conversation_id),
+                )
+                ids = [int(f["id"]) for f in filas]
+                if not ids:
+                    return 0
+                for tabla in ("bot_message", "offered_slots", "bot_cart"):
+                    await conn.execute(
+                        f"DELETE FROM {tabla} WHERE conversation_id = ANY($1::bigint[])", ids
+                    )
+                await conn.execute(
+                    """
+                    UPDATE bot_conversation
+                    SET phase = 'descubrimiento', greeted = FALSE,
+                        media_notice_sent = FALSE, followup_due_at = NULL,
+                        followup_sent = FALSE, stalled_at = NULL,
+                        avance_at = NULL,
+                        cart_summary_shown = FALSE, cart_closed = FALSE,
+                        confirmacion_pendiente = FALSE,
+                        delivery_method = NULL, delivery_address = NULL,
+                        delivery_pending = '',
+                        last_product = NULL, last_options = NULL,
+                        last_options_at = NULL, last_term = NULL,
+                        last_ocr_term = NULL, contexto_at = NULL,
+                        updated_at = now()
+                    WHERE id = ANY($1::bigint[])
+                    """,
+                    ids,
+                )
+                return len(ids)
 
     async def reset_conversation(self, conversation_id: int) -> None:
         async with self.pool.acquire() as conn:
