@@ -50,3 +50,31 @@ def test_el_aviso_de_faltantes_no_pega_la_composicion_entera():
     ) == "CLORURO CETILPIRIDINIO CLORHIDRATO"
     assert _nombre_legible_de_falta("isorgan") == "ISORGAN"
     assert _nombre_legible_de_falta("notolac subligual 30mg") == "NOTOLAC SUBLIGUAL 30MG"
+
+
+def test_la_marca_se_corta_antes_de_la_sal_de_la_composicion():
+    """«Lafarcaina Cloruro de Cetilpiridinio…» → la marca es «Lafarcaina», no «Lafarcaina Cloruro»."""
+    assert _marca_al_frente_de_la_linea(
+        "lafarcaina cloruro cetilpiridinio clorhidrato lidocaina alivio 16 pastillas"
+    ) == "lafarcaina"
+
+
+def test_las_dos_fotos_traen_las_dos_marcas():
+    alivet = (
+        'Alivet PLUS  \nAcetaminofén 650 mg, Dextrometorfano Bromhidrato 20 mg, '
+        'Fenilefrina Clorhidrato 10 mg, Clorfenamina Maleato 4 mg\n10 Comprimidos recubiertos'
+    )
+    lafar = (
+        'Lafarcaina\nCloruro de Cetilpiridinio 2 mg - Clorhidrato de Lidocaína 1,5 mg\n'
+        'ALIVIO PARA LA GARGANTA IRRITADA\n16 pastillas'
+    )
+    texto = (
+        '[El lead mandó una imagen. OCR de la imagen: "' + alivet + '"]\n'
+        '[El lead mandó una imagen. OCR de la imagen: "' + lafar + '"]\n'
+        'precio'
+    )
+    terminos = _extraer_terminos_ocr(texto)
+    assert "alivet plus" in terminos and "lafarcaina" in terminos, terminos
+    # «recubiertos» no puede quedar como término suelto (salía como «No disponibles: RECUBIERTOS»)
+    assert "recubiertos" not in terminos
+    assert not any(t.strip() == "recubiertos" for t in terminos), terminos

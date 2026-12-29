@@ -48,6 +48,7 @@ from app.state import (
     utcnow,
 )
 from app.tools import (
+    _SALES_FARMACEUTICAS,
     _cabeza_comun_de_productos,
     _corregir_forma_farmaceutica,
     _sin_envase,
@@ -12281,6 +12282,14 @@ def _marca_al_frente_de_la_linea(termino: str) -> str:
     cabeza: list[str] = []
     for w in limpio.split():
         if re.search(r"\d", w):
+            break
+        # La composición arranca con una SAL («Cloruro de Cetilpiridinio», «Clorhidrato de
+        # Lidocaína»): ahí se acaba la marca. Sin esto, «Lafarcaina Cloruro de Cetilpiridinio…»
+        # daba la marca «lafarcaina cloruro», que no existe en ningún catálogo.
+        if w.lower().strip(",.") in _SALES_FARMACEUTICAS or w.lower().strip(",.") in {
+            "cloruro", "bromuro", "yoduro", "fluoruro", "oxido", "hidroxido", "carbonato",
+            "bicarbonato", "borato", "salicilato", "de", "del",
+        }:
             break
         cabeza.append(w)
         if len(cabeza) == 2:  # una marca son una o dos palabras: «Alivet Plus», «Lafarcaina»

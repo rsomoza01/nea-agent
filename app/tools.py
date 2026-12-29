@@ -871,6 +871,10 @@ def _normalizar_unidad(palabra: str) -> str:
 _PRESENTACION = {
     "tab", "tabs", "tableta", "tabletas", "comp", "comprimido", "comprimidos",
     "cap", "caps", "capsula", "capsulas", "gragea", "grageas",
+    # «10 Comprimidos recubiertos» dejaba «RECUBIERTOS» como medicamento y el aviso salía
+    # «⚠️ No disponibles en el catálogo: RECUBIERTOS» (además de 11 s de búsqueda inútil).
+    "recubierto", "recubiertos", "pelliculado", "pelliculados", "masticable", "masticables",
+    "efervescente", "efervescentes", "liberacion", "prolongada", "prolongado", "oral",
     "jab", "sob", "sobre", "sobres", "meq", "lp", "retard",
     # Formas que el cliente añade a la MARCA y que NO identifican el fármaco.
     # Caso real: 'Depofem ampolla' → el catálogo devolvía su grupo difuso de ampollas
