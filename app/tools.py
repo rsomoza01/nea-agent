@@ -5623,6 +5623,27 @@ class ToolRuntime:
             _pa_temprano = [
                 str(x) for x in (_eq_temprano.get("principioActivo") or []) if str(x).strip()
             ]
+            # EL PRINCIPIO ACTIVO TIENE QUE PARECERSE A LO QUE PIDIÓ EL CLIENTE. Con la
+            # composición de una caja («cloruro cetilpiridinio clorhidrato lidocaina») el
+            # registro devolvía ['calcio'] y el agente se ponía a cotizar calcio para una
+            # pastilla de garganta (provider 36, 2026-12-29 09:19).
+            if _pa_temprano:
+                _palabras_pedidas = {
+                    w for w in re.split(r"[^a-z0-9]+", _normalizar_tildes(nombre.lower()))
+                    if len(w) >= 4
+                }
+                _palabras_pa = {
+                    w for p in _pa_temprano
+                    for w in re.split(r"[^a-z0-9]+", _normalizar_tildes(str(p).lower()))
+                    if len(w) >= 4
+                }
+                if _palabras_pedidas and _palabras_pa and not (_palabras_pedidas & _palabras_pa):
+                    logger.info(
+                        "principio activo (temprano): el registro dice %s para '%s' pero no "
+                        "comparte ninguna palabra — no se usa como sustitución",
+                        _pa_temprano, nombre,
+                    )
+                    _pa_temprano = []
             if _pa_temprano:
                 _consulta_pa = " ".join(_pa_temprano)
                 try:

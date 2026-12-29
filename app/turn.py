@@ -12243,6 +12243,53 @@ def _partir_ocr_en_medicamentos(texto: str) -> list[str]:
     return terminos
 
 
+def _nombre_legible_de_falta(termino: str) -> str:
+    """El nombre de un faltante, corto y como lo escribiría una persona.
+
+    La composición entera de una caja salía pegada en el aviso:
+    «⚠️ No disponibles en el catálogo: CLORURO CETILPIRIDINIO CLORHIDRATO LIDOCAINA»
+    (provider 36, 2026-12-29 09:19). Se queda con las primeras palabras del nombre.
+    """
+    palabras = [w for w in str(termino or "").split() if w.strip(" ,.-")]
+    if len(palabras) <= 3:
+        return str(termino or "").strip().upper()
+    # hasta la primera palabra con cifra (la dosis) o tres palabras, lo que llegue antes
+    recorte: list[str] = []
+    for w in palabras:
+        if re.search(r"\d", w):
+            break
+        recorte.append(w)
+        if len(recorte) == 3:
+            break
+    return (" ".join(recorte) or " ".join(palabras[:3])).strip(" ,.-").upper()
+
+
+def _marca_al_frente_de_la_linea(termino: str) -> str:
+    """La marca que abre la línea del OCR, si la hay («Alivet PLUS  Acetaminofén 650 mg…»).
+
+    Devuelve "" si la línea no empieza por algo distinto de su composición (p. ej. ya es solo
+    «DEXTROMETORFANO 15MG/5ML»), para no duplicar términos.
+    """
+    limpio = " ".join((termino or "").split())
+    if not limpio:
+        return ""
+    cabeza: list[str] = []
+    for w in limpio.split():
+        if re.search(r"\d", w):
+            break
+        cabeza.append(w)
+        if len(cabeza) == 2:  # una marca son una o dos palabras: «Alivet Plus», «Lafarcaina»
+            break
+    marca = " ".join(cabeza).strip(" ,.-")
+    if not marca or marca.lower() == limpio.lower():
+        return ""
+    if len(marca) < 4:
+        return ""
+    if not _termino_es_medicamento_plausible(marca):
+        return ""
+    return marca
+
+
 def _extraer_terminos_ocr(user_text: str) -> list[str]:
     """Todos los términos OCR del mensaje, en orden y sin repetir.
 
@@ -12258,10 +12305,34 @@ def _extraer_terminos_ocr(user_text: str) -> list[str]:
         varios = _partir_ocr_en_medicamentos(crudo)
         if len(varios) >= 2:
             for termino in varios:
+                # LA MARCA DEL PRINCIPIO DE LA LÍNEA SE BUSCA TAMBIÉN SOLA. La línea del OCR
+                # trae «Alivet PLUS Acetaminofén 650 mg, Dextrometorfano …, Fenilefrina …»:
+                # buscar la línea entera matchea los jarabes de dextrometorfano y el ALIVET
+                # PLUS GRANULADO —que el catálogo SÍ tiene— desaparece de la respuesta
+                # (provider 36, 2026-12-29 09:19). La marca es lo que va antes de la primera
+                # cifra, y es lo que el cliente tiene en la mano.
+                # Solo cuando la línea es una COMPOSICIÓN (más de tres palabras): ahí el
+                # término entero no matchea y la marca sola sí. Una línea corta («ibecar
+                # 150mg») ya lleva su marca al frente y no necesita un término extra.
+                _marca = (
+                    _marca_al_frente_de_la_linea(termino)
+                    if len(termino.split()) >= 8
+                    else ""
+                )
+                if _marca and _marca not in terminos:
+                    terminos.append(_marca)
                 if termino not in terminos:
                     terminos.append(termino)
             continue
         termino = _extraer_termino_medicamento(crudo)
+        # UNA SOLA CAJA CON LA COMPOSICIÓN: «Alivet PLUS Acetaminofén 650 mg, Dextrometorfano
+        # Bromhidrato 20 mg, Fenilefrina …, Clorfenamina …» es UN término larguísimo que no
+        # matchea nada; la marca que abre la línea («Alivet PLUS») sí está en el catálogo.
+        _marca = (
+            _marca_al_frente_de_la_linea(termino) if len((termino or "").split()) >= 8 else ""
+        )
+        if _marca and _marca not in terminos:
+            terminos.append(_marca)
         if termino and termino not in terminos:
             terminos.append(termino)
     return terminos
@@ -15306,7 +15377,7 @@ def _formatear_receta(
     grupos = _grupos_prev  # type: ignore[assignment]
     lineas: list[str] = []
     if no_disponibles:
-        nombres = ", ".join(m.upper() for m in no_disponibles)
+        nombres = ", ".join(_nombre_legible_de_falta(m) for m in no_disponibles)
         lineas.append(f"⚠️ No disponibles en el catálogo: {nombres}")
         lineas.append("")
     if sin_consultar:
