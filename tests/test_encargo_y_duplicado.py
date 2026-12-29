@@ -69,3 +69,16 @@ def test_dos_mensajes_seguidos_no_abren_dos_turnos_a_la_vez():
     asyncio.run(correr())
     assert en_curso["max"] == 1, f"dos turnos solapados: {orden}"
     assert orden == ["inicio:['a']", "fin:['a']", "inicio:['b']", "fin:['b']"], orden
+
+
+def test_la_opcion_de_una_lista_que_ya_no_esta_no_se_busca():
+    """Tras un reinicio, «¿cuánto cuesta la opción 1?» buscaba «opcion 1» en el catálogo,
+    traía ACETAMINOFEN y el backstop lo metía al carrito (laboratorio, 2026-12-29)."""
+    import asyncio
+
+    from tests.test_comprension_termino import _runtime
+
+    rt, _crm = _runtime([])  # catálogo vacío: si buscara, no habría nada que devolver
+    rt.texto_cliente = "cuanto cuesta la opcion 1?"
+    out = asyncio.run(rt._buscar_medicamento({"nombre": "opcion 1"}))
+    assert (out or {}).get("error") == "referencia_a_lista", out

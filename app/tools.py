@@ -4730,6 +4730,26 @@ class ToolRuntime:
         # prellenada de $190 cuando el cliente preguntaba por la ampolla de Becentacir
         # (provider 36, 2026-12-28 12:00). Solo se descarta si el mensaje trae otro
         # medicamento: «¿tienen jeringas de 5 ml?» a secas sigue siendo una consulta válida.
+        # «¿CUÁNTO CUESTA LA OPCIÓN 1?» SIN LISTA VIGENTE NO ES UN MEDICAMENTO: el término
+        # «opcion 1» se buscaba en el catálogo, traía ACETAMINOFEN y el backstop lo metía al
+        # carrito (línea de laboratorio, 2026-12-29, justo después de un reinicio).
+        if re.fullmatch(
+            r"(?:la\s+|el\s+)?(?:opcion|opciones|alternativa|numero|num|#)?\s*\d{1,2}\??",
+            _normalizar_tildes(nombre.lower()).strip(),
+        ) and re.search(r"opcion|alternativa|numero|#|\b\d{1,2}\b", nombre.lower()):
+            logger.info(
+                "buscar_medicamento: '%s' es una referencia a una lista, no un medicamento — "
+                "no se busca", nombre,
+            )
+            return {
+                "ok": False,
+                "error": "referencia_a_lista",
+                "detalle": (
+                    "El cliente habla de una opción de una lista que ya no está vigente. No "
+                    "busques eso en el catálogo: pregúntale el nombre del medicamento que "
+                    "quiere y búscalo por nombre."
+                ),
+            }
         from app.turn import (  # noqa: PLC0415 — import local para evitar el ciclo
             _es_solo_accesorio_de_aplicacion,
             _mensaje_trae_otro_medicamento,
