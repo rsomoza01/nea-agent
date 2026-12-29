@@ -12273,6 +12273,11 @@ def _marca_al_frente_de_la_linea(termino: str) -> str:
     limpio = " ".join((termino or "").split())
     if not limpio:
         return ""
+    # Solo tiene sentido en una COMPOSICIÓN (la caja trae marca + 3-4 principios activos). Una
+    # línea corta («DEXTROMETORFANO 15MG/5ML») ya lleva su nombre al frente: repetirlo sería
+    # una búsqueda de más y un término duplicado.
+    if len(limpio.split()) < 8:
+        return ""
     cabeza: list[str] = []
     for w in limpio.split():
         if re.search(r"\d", w):
