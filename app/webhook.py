@@ -177,6 +177,35 @@ async def verify(request: Request) -> PlainTextResponse:
     return PlainTextResponse("verify token inválido", status_code=403)
 
 
+@router.post("/reset")
+async def reset(request: Request) -> Any:
+    """Reinicia la memoria local de una conversación (la llama el reset del CRM).
+
+    Cuerpo: {conversationId} — el id de la conversación del CRM.
+    Borra historial, carrito y la memoria de producto (last_options / last_term /
+    last_ocr_term): sin esto el reinicio dejaba al agente ofreciendo el medicamento de la
+    prueba anterior (visto en la línea de laboratorio, 2026-12-29).
+    """
+    ctx: AppContext = request.app.state.ctx
+    api_key = request.headers.get("X-API-Key", "")
+    if ctx.settings.crm_bot_api_key and api_key != ctx.settings.crm_bot_api_key:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"error": "bad_json"}, status_code=400)
+    crm_id = str(payload.get("conversationId") or "").strip()
+    if not crm_id:
+        return JSONResponse({"error": "missing_conversationId"}, status_code=400)
+    try:
+        cuantas = await ctx.store.reset_conversation_por_crm(crm_id)
+    except Exception as exc:  # noqa: BLE001 — el reset nunca debe tumbar el proceso
+        logger.warning("reset %s: no se pudo limpiar la memoria local (%s)", crm_id, exc)
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=200)
+    logger.info("reset pedido por el CRM para %s: %d conversación(es) locales", crm_id, cuantas)
+    return JSONResponse({"ok": True, "reset": cuantas})
+
+
 @router.post("/chat")
 async def chat(request: Request) -> Any:
     """Endpoint del Laboratorio del CRM: procesa UN turno y devuelve la

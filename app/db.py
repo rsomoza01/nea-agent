@@ -241,6 +241,16 @@ class PgStore:
             *fields.values(),
         )
 
+    async def reset_conversation_por_crm(self, crm_conversation_id: str) -> int:
+        """Reinicia la conversación local que corresponde a una del CRM (devuelve cuántas)."""
+        rows = await self.pool.fetch(
+            "SELECT id FROM bot_conversation WHERE crm_conversation_id = $1",
+            str(crm_conversation_id),
+        )
+        for row in rows:
+            await self.reset_conversation(int(row["id"]))
+        return len(rows)
+
     async def reset_conversation(self, conversation_id: int) -> None:
         async with self.pool.acquire() as conn:
             async with conn.transaction():
@@ -263,6 +273,15 @@ class PgStore:
                         confirmacion_pendiente = FALSE,
                         delivery_method = NULL, delivery_address = NULL,
                         delivery_pending = '',
+                        -- LA MEMORIA DE PRODUCTO TAMBIÉN SE BORRA. Sin esto el «reinicio»
+                        -- dejaba last_options / last_term / last_ocr_term: el agente seguía
+                        -- hablando del medicamento de la prueba anterior y ofrecía opciones
+                        -- con numeración vieja (visto en la línea de laboratorio,
+                        -- 2026-12-29: un bloque de PREGABALINA se colaba antes de la
+                        -- respuesta).
+                        last_product = NULL, last_options = NULL,
+                        last_options_at = NULL, last_term = NULL,
+                        last_ocr_term = NULL, contexto_at = NULL,
                         updated_at = now()
                     WHERE id = $1
                     """,

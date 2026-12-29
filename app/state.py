@@ -240,6 +240,10 @@ class Store(Protocol):
         (comando /reset de la línea de pruebas)."""
         ...
 
+    async def reset_conversation_por_crm(self, crm_conversation_id: str) -> int:
+        """Reinicia la conversación local que corresponde a una del CRM."""
+        ...
+
     # historial LLM
     async def add_message(
         self,
@@ -491,6 +495,22 @@ class MemoryStore:
         conv.followup_due_at = None
         conv.followup_sent = False
         conv.stalled_at = None
+        # La memoria de producto también se borra (igual que en Postgres): sin esto el
+        # «reinicio» seguía ofreciendo el medicamento de la prueba anterior.
+        conv.last_product = None
+        conv.last_term = None
+        conv.last_ocr_term = None
+        conv.last_options = None
+        conv.last_options_at = None
+        conv.contexto_at = None
+
+    async def reset_conversation_por_crm(self, crm_conversation_id: str) -> int:
+        hechas = 0
+        for cid, conv in list(self.conversations.items()):
+            if getattr(conv, "crm_conversation_id", None) == str(crm_conversation_id):
+                await self.reset_conversation(cid)
+                hechas += 1
+        return hechas
 
     async def add_message(
         self,
