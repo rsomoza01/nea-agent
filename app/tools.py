@@ -4733,10 +4733,23 @@ class ToolRuntime:
         # «¿CUÁNTO CUESTA LA OPCIÓN 1?» SIN LISTA VIGENTE NO ES UN MEDICAMENTO: el término
         # «opcion 1» se buscaba en el catálogo, traía ACETAMINOFEN y el backstop lo metía al
         # carrito (línea de laboratorio, 2026-12-29, justo después de un reinicio).
-        if re.fullmatch(
-            r"(?:la\s+|el\s+)?(?:opcion|opciones|alternativa|numero|num|#)?\s*\d{1,2}\??",
-            _normalizar_tildes(nombre.lower()).strip(),
-        ) and re.search(r"opcion|alternativa|numero|#|\b\d{1,2}\b", nombre.lower()):
+        # también cuando el CLIENTE solo dijo «la opción 1» (el modelo, sin lista, busca
+        # cualquier cosa que haya visto en la ficha: pasó con ACETAMINOFEN 650 y el backstop
+        # lo metió al carrito).
+        _cliente = _normalizar_tildes((getattr(self, "texto_cliente", "") or "").lower().strip())
+        _cliente_es_opcion = bool(
+            re.fullmatch(
+                r"(?:y\s+)?(?:cuanto\s+(?:cuesta|sale|vale)\s+)?(?:la\s+|el\s+)?"
+                r"(?:opcion|alternativa|numero|num)\s*\d{1,2}\??",
+                _cliente,
+            )
+        ) and not getattr(self, "last_options", None)
+        if _cliente_es_opcion or (
+            re.fullmatch(
+                r"(?:la\s+|el\s+)?(?:opcion|opciones|alternativa|numero|num|#)?\s*\d{1,2}\??",
+                _normalizar_tildes(nombre.lower()).strip(),
+            ) and re.search(r"opcion|alternativa|numero|#|\b\d{1,2}\b", nombre.lower())
+        ):
             logger.info(
                 "buscar_medicamento: '%s' es una referencia a una lista, no un medicamento — "
                 "no se busca", nombre,
