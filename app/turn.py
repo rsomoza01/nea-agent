@@ -13127,7 +13127,15 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
             "troceo por dosis: se descarta %s (accesorio de aplicación, no medicamento)",
             [x for x in out if x not in _reales],
         )
-    return _reales or out
+    _final = _reales or out
+    # «Precio de las gotas para nebulizar» deja el término «gotas»: con el mensaje hablando de
+    # nebulizar/inhalar, es una consulta de nebulización y en el catálogo esos productos se
+    # titulan «SOL. INH» / «SOL INH» (provider 36, 2026-12-30 08:42).
+    if _RE_NEBULIZAR.search(texto or ""):
+        _final = [
+            _TERMINO_NEBULIZAR if _es_forma_farmaceutica(x) else x for x in _final
+        ]
+    return _final
 
 
 _INICIO_DE_ITEM = frozenset({
@@ -13380,6 +13388,10 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
             cand = _extraer_termino_medicamento(cand) or cand
             if _termino_es_medicamento_plausible(cand):
                 out.append(cand)
+    # «gotas» en un mensaje que habla de nebulizar/inhalar: es la solución para inhalación
+    # («SOL. INH» en el catálogo), no un producto llamado GOTAS.
+    if _RE_NEBULIZAR.search(texto or ""):
+        out = [_TERMINO_NEBULIZAR if _es_forma_farmaceutica(x) else x for x in out]
     return out
 
 

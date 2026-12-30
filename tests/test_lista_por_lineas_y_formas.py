@@ -157,3 +157,18 @@ def test_gotas_para_nebulizar_no_es_un_medicamento():
         "sol inh",
         "omeprazol 20mg",
     ]
+
+
+def test_gotas_oftalmicas_no_se_convierten_en_nebulizacion():
+    """El control: solo cuando el mensaje habla de nebulizar/inhalar."""
+    from app.turn import _medicamentos_enumerados, _medicamentos_por_dosis
+
+    nebulizar = (
+        "Buen día.\nPrecio de la pregabalina de 75 o de 150 MG.\n"
+        "Precio de las gotas para nebulizar.\nGracias."
+    )
+    assert "sol inh" in _medicamentos_por_dosis(nebulizar)
+    assert "sol inh" in _medicamentos_enumerados(nebulizar)
+
+    oftalmicas = "precio de las gotas oftalmicas clarasol y omeprazol 20 mg"
+    assert all("sol inh" not in t for t in _medicamentos_enumerados(oftalmicas))
