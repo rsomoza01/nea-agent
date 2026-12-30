@@ -58,3 +58,13 @@ def test_la_forma_que_se_ofrece_es_la_que_se_va_a_listar():
         {"producto": "DICLOFENAC POTASICO 50MG X10 TAB VO DROTAFARMA"},
     ]
     assert "¿Te sirve en crema?" in _aviso_forma(con_crema, "diclofenac granulado", "granulado")
+
+
+def test_igual_no_es_parte_del_nombre():
+    """«Es granulada esa Diclofenac es igual?» → «⚠️ No tengo DICLOFENAC IGUAL en polvo»."""
+    assert _limpiar_termino_medicamento("DICLOFENAC IGUAL") == "diclofenac"
+    assert _limpiar_termino_medicamento("es granulada esa diclofenac es igual") == (
+        "granulada diclofenac"
+    )
+    # la forma pedida sigue en el término
+    assert _limpiar_termino_medicamento("diclofenac granulado") == "diclofenac granulado"

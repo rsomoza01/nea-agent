@@ -301,6 +301,10 @@ _PALABRAS_FUNCIONALES = {
     # «No tienen ningún omega?» se buscaba como «ningun omega» → 0 resultados y el agente
     # contestaba «⚠️ No tengo NINGÚN OMEGA?» cuando el catálogo SÍ tiene
     # OMEGA 3,6,9 1000 MG X 60CAPS HERBAPLANT (provider 36, 2026-12-29 11:51).
+    # «Es granulada esa Diclofenac es igual?» → el término salía «DICLOFENAC IGUAL» y el aviso
+    # «⚠️ No tengo DICLOFENAC IGUAL en polvo» (provider 36, 2026-12-29 17:53).
+    "igual", "iguales", "igualito", "mismo", "misma", "mismos", "mismas", "parecido",
+    "parecida", "equivalente", "equivalentes",
     "ningun", "ningún", "ninguna", "ninguno", "ningunos", "ningunas", "nada", "algun",
     "algún", "alguna", "alguno", "algunos", "algunas",
     # «Favor cotizar los siguientes medicamentos» / «requiere medicinas»: el aviso salió como
