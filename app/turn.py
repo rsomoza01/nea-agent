@@ -13845,6 +13845,49 @@ def _acotar_lista_a_la_forma(texto: str, familia: str | None) -> str:
     return "\n".join(renumerado)
 
 
+_RE_PREGUNTA_DEL_CLIENTE = re.compile(
+    r"\?|¿|^\s*(?:es|son|tiene|tienen|hay|sirve|cu[aá]l|c[oó]mo|qu[eé]|d[oó]nde|cu[aá]ndo|"
+    r"puedo|se\s+puede|me\s+sirve|y\s+es)\b",
+    re.IGNORECASE,
+)
+
+
+def _es_pregunta_del_cliente(texto: str) -> bool:
+    """¿El cliente pregunta (y no está eligiendo una opción o pidiendo la lista)?"""
+    t = (texto or "").strip()
+    if not t or len(t.split()) < 2:
+        return False
+    return bool(_RE_PREGUNTA_DEL_CLIENTE.search(t))
+
+
+def _resumen_de_opciones_por_forma(runtime: Any) -> str:
+    """«tabletas (1, 2, 4), ampolla (3), gel (6), crema (9)» sobre la lista vigente.
+
+    Es la respuesta a una pregunta de seguimiento sin repetir la lista entera ni mandar al
+    cliente a «responde el número de la opción» cuando lo que hizo fue preguntar.
+    """
+    opciones = getattr(runtime, "last_options", None) or []
+    if not opciones or not getattr(runtime, "opciones_frescas", False):
+        return ""
+    por_forma: dict[str, list[int]] = {}
+    for i, op in enumerate(opciones, start=1):
+        titulo = str((op or {}).get("producto") or (op or {}).get("nombre") or "")
+        etiqueta = _etiqueta_de_forma(titulo) or ""
+        if not etiqueta or etiqueta == "líquido":
+            continue
+        por_forma.setdefault(etiqueta, []).append(i)
+    if len(por_forma) < 2:
+        return ""
+    termino = (
+        getattr(runtime, "last_products_term", "") or getattr(runtime, "last_term", "") or ""
+    ).strip().upper()
+    partes = ", ".join(
+        f"{forma} ({', '.join(str(n) for n in nums)})" for forma, nums in por_forma.items()
+    )
+    cabecera = f"De {termino} tengo" if termino else "Tengo"
+    return f"{cabecera}: {partes}. ¿Cuál te sirve? Dime el número y te lo aparto."
+
+
 def _variante_sin_repetir(runtime: Any) -> str:
     """Respuesta que AVANZA cuando la anterior se repetiría palabra por palabra.
 
@@ -13858,6 +13901,13 @@ def _variante_sin_repetir(runtime: Any) -> str:
     # Caso real (provider 04, 2026-12-09 16:52): el cliente escribió «Diad» y recibió
     # «Respóndeme el número de la opción (1, 2…)» sin haber visto nunca una lista.
     _previo = getattr(getattr(runtime, "_conv", None), "last_reply_text", "") or ""
+    # ANTES DE MANDARLO A ELEGIR: si el cliente PREGUNTÓ (no eligió), hay que contestarle.
+    # «Es granulada esa Diclofenac es igual?» recibía «Respóndeme el número de la opción»
+    # cuando ya tenía la lista delante (provider 36, 2026-12-29 17:53). Se le resume lo que
+    # hay por FORMA con su número, que es la respuesta y además deja la lista viva.
+    _resumen = _resumen_de_opciones_por_forma(runtime)
+    if _resumen and _es_pregunta_del_cliente(getattr(runtime, "texto_cliente", "") or ""):
+        return _resumen
     if (
         getattr(runtime, "last_options", None)
         and getattr(runtime, "opciones_frescas", False)

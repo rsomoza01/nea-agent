@@ -68,3 +68,26 @@ def test_igual_no_es_parte_del_nombre():
     )
     # la forma pedida sigue en el término
     assert _limpiar_termino_medicamento("diclofenac granulado") == "diclofenac granulado"
+
+
+def test_una_pregunta_de_seguimiento_no_manda_a_elegir_el_numero():
+    """«Es granulada esa Diclofenac es igual?» recibía «Respóndeme el número de la opción»
+    cuando ya tenía la lista delante (provider 36, 2026-12-29 17:53)."""
+    from app.turn import _es_pregunta_del_cliente, _resumen_de_opciones_por_forma
+
+    class R:
+        last_options = [
+            {"producto": "DICLOFENAC POTASICO 50MG X10 TAB VO DROTAFARMA"},
+            {"producto": "DICLOFENAC SODICO 75MG/3 ML IM-IV X1 AMP VITALIS"},
+            {"producto": "DICLOFENAC SOD CAMPAL 50GR CREMA MEYER"},
+        ]
+        opciones_frescas = True
+        last_term = "diclofenac"
+
+    resumen = _resumen_de_opciones_por_forma(R())
+    assert resumen.startswith("De DICLOFENAC tengo: tabletas (1)"), resumen
+    assert "inyectable (2)" in resumen and "crema (3)" in resumen
+    assert _es_pregunta_del_cliente("Es granulada esa Diclofenac es igual?") is True
+    # elegir no es preguntar
+    assert _es_pregunta_del_cliente("quiero 2 cajas de la opcion 3") is False
+    assert _es_pregunta_del_cliente("3") is False
