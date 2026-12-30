@@ -1678,10 +1678,8 @@ async def run_turn(
                     "guarda G1: hay %d opción(es) frescas — se repiten con su precio en vez "
                     "de la plantilla sin-precio", len(_ops),
                 )
-                final_text = (
-                    f"Estas son las opciones de {_term_op}:\n\n"
-                    + _formatear_lista_productos(_ops, _term_op)
-                )
+                # La lista ya trae su encabezado: no se repite el nombre dos veces.
+                final_text = _formatear_lista_productos(_ops, _term_op)
             else:
                 logger.warning(
                     "guarda G1 VETO: precio sin respaldo de catálogo — plantilla sin-precio"

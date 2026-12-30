@@ -40,3 +40,14 @@ def test_el_aviso_de_conteo_no_se_emite():
         Path(__file__).resolve().parents[1] / "app" / "tools.py"
     ).read_text(encoding="utf-8")
     assert "y te muestro {len(mostrados)}" not in fuente
+
+
+def test_g1_no_niega_el_precio_si_la_lista_esta_en_la_conversacion():
+    """«Una caja precio» recibía «no tengo un precio confirmado… te comunico con un asistente»
+    teniendo las dos opciones con su precio delante (provider 36, 2026-12-30 11:16)."""
+    from pathlib import Path
+
+    fuente = (Path(__file__).resolve().parents[1] / "app" / "turn.py").read_text(encoding="utf-8")
+    # la guarda G1 repite las opciones antes de la plantilla
+    assert '_ops = list(getattr(runtime, "last_options", None) or [])' in fuente
+    assert "from app.tools import _formatear_lista_productos\n" not in fuente
