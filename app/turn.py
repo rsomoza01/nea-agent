@@ -1651,8 +1651,30 @@ async def run_turn(
                 r"\$\s*\d|\bBs\.?\s*\d|\d+(?:[.,]\d+)?\s*B", final_text, re.I
             )
         ):
-            logger.warning("guarda G1 VETO: precio sin respaldo de catálogo — plantilla sin-precio")
-            final_text = guards.TPL_SIN_PRECIO
+            # CON OPCIONES FRESCAS EL PRECIO SÍ SE SABE: están en la lista que se le mostró.
+            # «Una caja precio» recibía «no tengo un precio confirmado… te comunico con un
+            # asistente» teniendo las dos opciones con su precio delante (provider 36,
+            # 2026-12-30 11:16). Se le repiten las opciones con su precio.
+            _ops = getattr(runtime, "last_options", None) or []
+            if _ops and getattr(runtime, "opciones_frescas", False):
+                _term_op = (
+                    getattr(runtime, "last_products_term", "")
+                    or getattr(runtime, "last_term", "")
+                    or ""
+                ).strip().upper()
+                logger.info(
+                    "guarda G1: hay %d opción(es) frescas — se repiten con su precio en vez "
+                    "de la plantilla sin-precio", len(_ops),
+                )
+                final_text = (
+                    f"Estas son las opciones de {_term_op}:\n\n"
+                    + _formatear_lista_productos(_ops, _term_op)
+                )
+            else:
+                logger.warning(
+                    "guarda G1 VETO: precio sin respaldo de catálogo — plantilla sin-precio"
+                )
+                final_text = guards.TPL_SIN_PRECIO
         # G1-ext — superlativo de precio ('el más económico', 'el genérico de')
         # afirmado por el agente sin datos del catálogo en este turno.
         elif (
