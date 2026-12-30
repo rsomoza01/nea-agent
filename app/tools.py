@@ -305,6 +305,9 @@ _PALABRAS_FUNCIONALES = {
     # «⚠️ No tengo DICLOFENAC IGUAL en polvo» (provider 36, 2026-12-29 17:53).
     "igual", "iguales", "igualito", "mismo", "misma", "mismos", "mismas", "parecido",
     "parecida", "equivalente", "equivalentes",
+    # «PARA NEBULIZAR» es el rótulo del grupo de las soluciones para inhalación: no está en
+    # los títulos («SOL. INH») y el guard de encabezados borraba la lista entera (2026-12-30).
+    "nebulizar", "nebuliza", "nebular", "nebulizacion", "nebulización", "nebulizador",
     "ningun", "ningún", "ninguna", "ninguno", "ningunos", "ningunas", "nada", "algun",
     "algún", "alguna", "alguno", "algunos", "algunas",
     # «Favor cotizar los siguientes medicamentos» / «requiere medicinas»: el aviso salió como

@@ -8676,7 +8676,7 @@ async def _respuesta_de_lista_larga(
         _TERMINO_NEBULIZAR
         if (
             _es_termino_de_nebulizar(t)
-            or (_pide_nebulizar and _es_forma_farmaceutica(t or ""))
+            or (_pide_nebulizar and (_es_forma_farmaceutica(t or "") or not t))
         )
         else t
         for t in terminos
@@ -13151,7 +13151,10 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
     # titulan «SOL. INH» / «SOL INH» (provider 36, 2026-12-30 08:42).
     if _RE_NEBULIZAR.search(texto or ""):
         _final = [
-            _TERMINO_NEBULIZAR if _es_forma_farmaceutica(x) else x for x in _final
+            _TERMINO_NEBULIZAR
+            if (_es_forma_farmaceutica(x) or _es_termino_de_nebulizar(x))
+            else x
+            for x in _final
         ]
     return _final
 
@@ -13415,7 +13418,12 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
     # «gotas» en un mensaje que habla de nebulizar/inhalar: es la solución para inhalación
     # («SOL. INH» en el catálogo), no un producto llamado GOTAS.
     if _RE_NEBULIZAR.search(texto or ""):
-        out = [_TERMINO_NEBULIZAR if _es_forma_farmaceutica(x) else x for x in out]
+        out = [
+            _TERMINO_NEBULIZAR
+            if (_es_forma_farmaceutica(x) or _es_termino_de_nebulizar(x))
+            else x
+            for x in out
+        ]
     return out
 
 
