@@ -1938,6 +1938,7 @@ async def run_turn(
         clean = _sin_sobrantes_huerfanos(clean)
         # Anunciar una lista que no viene es contradecirse en dos líneas.
         clean = _sin_promesa_sin_lista(clean)
+        clean = _encabezado_de_nebulizacion(clean)
         # Si ya se agregó al carrito, nada de dudas sobre el producto…
         clean = _sin_duda_despues_de_agregar(clean)
         # …ni la lista que ya no viene al caso: manda el pedido.
@@ -8885,6 +8886,23 @@ def _sin_sobrantes_huerfanos(texto: str) -> str:
     return re.sub(
         r"\n{3,}", "\n\n", "\n".join(ln for i, ln in enumerate(lineas) if i not in fuera)
     ).strip()
+
+
+def _encabezado_de_nebulizacion(texto: str) -> str:
+    """El encabezado «INH» / «SOL INH» (la abreviatura del catálogo) se lee como lo que es.
+
+    «Precio de las gotas para nebulizar» → grupo titulado «INH» con el bromuro de ipratropio y
+    el duovent (provider 36, 2026-12-30). Al cliente se le dice «PARA NEBULIZAR».
+    """
+    if not texto:
+        return texto
+    salida: list[str] = []
+    for ln in texto.splitlines():
+        if ln.strip().upper() in {"INH", "SOL INH", "SOL. INH", "NEbulizar".upper()}:
+            salida.append("PARA NEBULIZAR")
+        else:
+            salida.append(ln)
+    return "\n".join(salida)
 
 
 def _sin_promesa_sin_lista(texto: str) -> str:

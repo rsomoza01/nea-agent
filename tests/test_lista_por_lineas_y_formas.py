@@ -172,3 +172,12 @@ def test_gotas_oftalmicas_no_se_convierten_en_nebulizacion():
 
     oftalmicas = "precio de las gotas oftalmicas clarasol y omeprazol 20 mg"
     assert all("inh" not in t for t in _medicamentos_enumerados(oftalmicas))
+
+
+def test_el_encabezado_inh_se_lee_para_nebulizar():
+    from app.turn import _encabezado_de_nebulizacion
+
+    assert _encabezado_de_nebulizacion("INH\n💊 1. BROMURO DE IPRATROPIO") == (
+        "PARA NEBULIZAR\n💊 1. BROMURO DE IPRATROPIO"
+    )
+    assert _encabezado_de_nebulizacion("OMEPRAZOL\n💊 1. X") == "OMEPRAZOL\n💊 1. X"
