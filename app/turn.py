@@ -15567,6 +15567,9 @@ def _formatear_receta(
     # y la respuesta trajo solo «TANSUDEX PLUS»: el segundo renglón desapareció porque sus
     # productos eran los mismos y se descartaba en silencio. El cliente tiene que ver que se
     # le contestó a los dos.
+    # El encabezado «INH» / «SOL INH» es la abreviatura del catálogo: al cliente se le dice
+    # «PARA NEBULIZAR» (consulta «precio de las gotas para nebulizar», 2026-12-30).
+    grupos = [(_ALIAS_DE_ENCABEZADO.get(str(g[0]).strip().lower(), g[0]), *g[1:]) for g in grupos]
     _grupos_prev: list[tuple[str, list[dict[str, Any]], str]] = []
     for _g in grupos:
         _titulo_g = _g[0]
