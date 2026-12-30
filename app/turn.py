@@ -9410,6 +9410,10 @@ def _sin_productos_de_otro_farmaco(texto: str, runtime: Any) -> str:
             # El SEGMENTO tampoco: «azitromicina pediátrica» está en el catálogo como
             # AZITROMICINA 200MG/5ML y el agente la negaba (provider 36, 2026-12-16 16:20).
             or palabra in _ATRIBUTOS_NO_PRODUCTO
+            # «No tienen NINGÚN OMEGA?»: el guard exigía que «ningún» estuviera en los
+            # títulos, no lo estaba y borraba la lista del OMEGA 3,6,9 que la búsqueda SÍ
+            # había encontrado (provider 36, 2026-12-29 11:51).
+            or palabra in _PALABRAS_FUNCIONALES
             # La FORMA no es el nombre: «azitromicina jarabe» = AZITROMICINA 200MG/5ML.
             or _es_forma_farmaceutica(palabra)
             # Verbos de la CONSULTA («busco», «necesito», «quisiera»): no son el producto.
