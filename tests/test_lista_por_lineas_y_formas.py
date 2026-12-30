@@ -181,3 +181,12 @@ def test_el_encabezado_inh_se_lee_para_nebulizar():
         "PARA NEBULIZAR\n💊 1. BROMURO DE IPRATROPIO"
     )
     assert _encabezado_de_nebulizacion("OMEPRAZOL\n💊 1. X") == "OMEPRAZOL\n💊 1. X"
+
+
+def test_la_lista_de_nebulizar_se_titula_para_nebulizar():
+    from app.tools import _formatear_lista_productos
+
+    p = [{"producto": "DUOVENT X15ML SOL INH", "nombre": "DUOVENT X15ML SOL INH",
+          "precio": 27.5, "precioBs": 26142.0}]
+    assert _formatear_lista_productos(p, "inh").splitlines()[0] == "PARA NEBULIZAR"
+    assert _formatear_lista_productos(p, "omeprazol").splitlines()[0] == "OMEPRAZOL"

@@ -3453,6 +3453,10 @@ def _formatear_lista_productos(
     mayor), cada una con emoji 💊 y precio en USD y Bs. El LLM la cita literal."""
     if not products:
         return ""
+    # EL ENCABEZADO «INH» / «SOL INH» ES LA ABREVIATURA DEL CATÁLOGO: al cliente se le dice
+    # «PARA NEBULIZAR» (consulta «precio de las gotas para nebulizar», provider 36, 2026-12-30).
+    if (titulo or "").strip().lower() in {"inh", "sol inh", "sol. inh", "nebulizar"}:
+        titulo = "PARA NEBULIZAR"
     # Ordenar por precio USD de menor a mayor (estable).
     ordenados = sorted(
         products,
