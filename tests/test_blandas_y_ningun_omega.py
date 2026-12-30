@@ -39,3 +39,22 @@ def test_la_cadena_del_titulo_no_es_una_dosis():
     # ...pero un decimal del título SIGUE siendo una concentración que puede faltar
     bisop = [{"producto": f"BISOPROLOL {d} MG X 30 TAB"} for d in ("1.25", "2.5", "5")]
     assert _aviso_dosis_agotada(bisop, "2").startswith("⚠️ No tengo de 2 mg")
+
+
+def test_la_forma_que_se_ofrece_es_la_que_se_va_a_listar():
+    """«Lo tengo en: crema, gel… ¿Te sirve en crema?» y la lista eran tabletas y una ampolla
+    (provider 36, 2026-12-29 17:53): la forma ofrecida tiene que ser la del primer producto."""
+    from app.tools import _aviso_forma
+
+    solo_tabletas = [
+        {"producto": "DICLOFENAC POTASICO 50MG X10 TAB VO DROTAFARMA"},
+        {"producto": "DICLOFENAC SODICO 75MG/3 ML IM-IV X1 AMP VITALIS"},
+    ]
+    aviso = _aviso_forma(solo_tabletas, "diclofenac granulado", "granulado")
+    assert "¿Te sirve en tabletas?" in aviso, aviso
+
+    con_crema = [
+        {"producto": "DICLOFENAC SOD CAMPAL 50GR CREMA MEYER"},
+        {"producto": "DICLOFENAC POTASICO 50MG X10 TAB VO DROTAFARMA"},
+    ]
+    assert "¿Te sirve en crema?" in _aviso_forma(con_crema, "diclofenac granulado", "granulado")

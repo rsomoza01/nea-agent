@@ -2726,9 +2726,16 @@ def _aviso_forma(
         # (provider 36, 2026-12-12) y cada vez recibió «no manejamos el blíster, pero esto es
         # lo mismo en cápsulas» SIN que nadie le preguntara si le sirve: el turno siguiente
         # volvía a empezar de cero. Ahora el aviso cierra la decisión.
+        # LA FORMA QUE SE OFRECE TIENE QUE ESTAR EN LA LISTA. `otras` va en orden alfabético:
+        # con diclofenac decía «lo tengo en: crema, gel, inyectable, suspensión, tabletas.
+        # ¿Te sirve en crema?» y la lista que seguía eran tabletas y una ampolla — la crema
+        # (CAMPAL 50GR $13) no aparecía (provider 36, 2026-12-29 17:53). Se ofrece la forma
+        # del PRIMER producto que el cliente va a ver.
+        _primera = _etiqueta_de_forma(_titulo_de_producto(productos[0])) if productos else ""
+        _ofrecida = _primera if _primera in otras else otras[0]
         return (
             f"⚠️ No tengo {droga} en {etiqueta_pedida}. Lo tengo en: {', '.join(otras)}. "
-            f"¿Te sirve en {otras[0]}?"
+            f"¿Te sirve en {_ofrecida}?"
         )
     return f"⚠️ No tengo {droga} en {etiqueta_pedida}."
 
