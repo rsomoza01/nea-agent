@@ -9318,6 +9318,12 @@ def _grupos_con_el_encabezado_correcto(texto: str) -> str:
     while i < len(lineas):
         linea = lineas[i]
         if _RE_LINEA_PRODUCTO.match(linea):
+            # «PARA NEBULIZAR» ES UN RÓTULO, NO UN FÁRMACO: los productos son «SOL. INH»
+            # (bromuro de ipratropio, duovent) y este guard los quitaba por no nombrar
+            # «nebulizar» (2026-12-30). Se salta SOLO ese bloque.
+            _es_rotulo_nebulizar = bool(
+                re.match(r"\s*para\s+nebulizar\s*$", encabezado or "", re.IGNORECASE)
+            )
             # Bloque de productos consecutivos bajo el encabezado actual.
             bloque: list[str] = []
             while i < len(lineas) and (
@@ -9361,7 +9367,7 @@ def _grupos_con_el_encabezado_correcto(texto: str) -> str:
                     comun = {w for w in comun if w not in _PRESENTACION_T}
                 # Al menos DOS de la misma otra molécula: una sola ficha distinta suele ser
                 # el respaldo mezclado, no una sustitución (test_tool_loop_respaldo::a6).
-                if len(otros) >= 2 and comun:
+                if len(otros) >= 2 and comun and not _es_rotulo_nebulizar:
                     logger.info(
                         "guard encabezado: '%s' quita %s (común=%s · casan=%s)",
                         encabezado.strip()[:30],
