@@ -48,6 +48,7 @@ from app.state import (
     utcnow,
 )
 from app.tools import (
+    _formatear_lista_productos,  # módulo: run_turn la usa en la guarda G1
     _SALES_FARMACEUTICAS,
     _cabeza_comun_de_productos,
     _corregir_forma_farmaceutica,
