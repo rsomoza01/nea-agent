@@ -8666,6 +8666,20 @@ async def _respuesta_de_lista_larga(
     grupos: list[tuple[str, list[dict]]] = []
     no_disponibles: list[str] = []
     avisos: dict[str, str] = {}
+    # El término puede haber quedado en «gotas» (el cliente escribió «gotas para nebulizar» y
+    # «nebulizar» se cae al limpiar): con el mensaje hablando de nebulizar, es una consulta de
+    # nebulización.
+    _texto_cli = str(getattr(runtime, "texto_cliente", "") or "")
+    _pide_nebulizar = bool(_RE_NEBULIZAR.search(_texto_cli))
+    terminos = [
+        _TERMINO_NEBULIZAR
+        if (
+            _es_termino_de_nebulizar(t)
+            or (_pide_nebulizar and _es_forma_farmaceutica(t or ""))
+        )
+        else t
+        for t in terminos
+    ]
     for t in terminos[:14]:
         try:
             res = await runtime.execute("buscar_medicamento", {"nombre": t})
@@ -8693,6 +8707,7 @@ async def _respuesta_de_lista_larga(
             # LA GRAFÍA DEL ENCABEZADO, COMO LA DEL CATÁLOGO: «EMPAGLOFOZINA 25MG» (del cliente)
             # encabezaba una lista de EMPAGLIFLOZINA.
             titulo = _corregir_ortografia_con_los_titulos(titulo, prods)
+            titulo = _ALIAS_DE_ENCABEZADO.get(titulo.lower().strip(), titulo)
             grupos.append((titulo, prods))
             # LA DOSIS PEDIDA QUE NO ESTÁ SE DICE EN SU GRUPO. Sin esto la foto del tratamiento
             # («Glucoval 10 mg») mostraba solo la de 25 mg sin avisar de que la de 10 no existe:
@@ -13177,6 +13192,40 @@ _ETIQUETAS_CATEGORIA = {
 }
 
 
+# NEBULIZAR ES UN USO, NO UN MEDICAMENTO. «Precio de las gotas para nebulizar» se quedaba en
+# el término «gotas» y la respuesta era «⚠️ No disponibles en el catálogo: GOTAS», con el
+# catálogo teniendo dos soluciones para inhalación (provider 36, 2026-12-30 08:42).
+_RE_NEBULIZAR = re.compile(r"\bnebuliz\w*|\binhal\w*", re.IGNORECASE)
+_TERMINO_NEBULIZAR = "sol inh"  # así lo titula el catálogo: «SOL. INH» / «SOL INH»
+_ALIAS_DE_ENCABEZADO = {"sol inh": "PARA NEBULIZAR", "sol. inh": "PARA NEBULIZAR"}
+
+
+_PALABRAS_DE_NEBULIZAR = {
+    "gotas", "gota", "nebulizar", "nebulizacion", "nebulizaciones", "nebulizador",
+    "inhalacion", "inhalar", "inhalador", "solucion", "sol", "para", "de", "las", "los",
+    "la", "el", "nebuliza", "nebulice",
+}
+
+
+def _es_termino_de_nebulizar(termino: str) -> bool:
+    """«gotas», «nebulizar», «solucion para inhalacion»: uso, no fármaco."""
+    t = (termino or "").strip().lower()
+    if not t:
+        return False
+    if not _RE_NEBULIZAR.search(t):
+        return False
+    return set(re.findall(r"[a-záéíóúñ]+", t)) <= _PALABRAS_DE_NEBULIZAR
+
+
+def _es_consulta_de_nebulizar(crudo: str, limpio: str) -> bool:
+    """¿La línea pide «gotas/solución para nebulizar» SIN nombrar un fármaco?"""
+    if not _RE_NEBULIZAR.search(crudo or ""):
+        return False
+    if not limpio:
+        return True
+    return _es_forma_farmaceutica(limpio) or limpio.lower() in _RE_NEBULIZAR.pattern
+
+
 def _terminos_por_lineas(texto: str) -> list[str]:
     """Lista escrita a mano: UN ARTÍCULO POR LÍNEA (lo habitual en un pedido por WhatsApp).
 
@@ -13221,6 +13270,8 @@ def _terminos_por_lineas(texto: str) -> list[str]:
                 trozos = [x.strip(" .,;") for x in _partes]
         for trozo in trozos:
             limpio = _limpiar_termino_medicamento(trozo)
+            if _es_consulta_de_nebulizar(trozo, limpio):
+                limpio = _TERMINO_NEBULIZAR
             if not limpio or limpio.lower() in _ETIQUETAS_CATEGORIA:
                 continue
             if not _termino_es_medicamento_plausible(limpio):

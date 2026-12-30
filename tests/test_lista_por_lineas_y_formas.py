@@ -141,3 +141,19 @@ def test_el_encabezado_se_escribe_como_el_catalogo():
     assert f("SITAGLIS 50MG", [
         {"producto": "SITAGLIPTINA+METF SITAGLIS MET 50 MG/ 500 MG X30 TAB LETI"}
     ]) == "SITAGLIS 50MG"
+
+
+def test_gotas_para_nebulizar_no_es_un_medicamento():
+    """«Precio de las gotas para nebulizar» → «⚠️ No disponibles: GOTAS» (provider 36,
+    2026-12-30 08:42) cuando el catálogo tiene dos soluciones para inhalación."""
+    from app.turn import _es_termino_de_nebulizar, _terminos_por_lineas
+
+    assert _es_termino_de_nebulizar("gotas nebulizar") is True
+    assert _es_termino_de_nebulizar("solucion para inhalacion") is True
+    assert _es_termino_de_nebulizar("gotas oftalmicas") is False
+    assert _es_termino_de_nebulizar("budesonida nebulizar") is False  # nombra un fármaco
+
+    assert _terminos_por_lineas("gotas para nebulizar\nomeprazol 20mg") == [
+        "sol inh",
+        "omeprazol 20mg",
+    ]
