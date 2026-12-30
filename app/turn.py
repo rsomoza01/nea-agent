@@ -1713,7 +1713,9 @@ async def run_turn(
             if runtime.last_products:
                 # Conserva la información comercial respaldada (precio/lista): el
                 # veto no vacía la respuesta, solo retira la afirmación sin respaldo.
-                from app.tools import _formatear_lista_productos
+                # (_formatear_lista_productos viene del import del módulo: un import local
+                # aquí la volvía variable LOCAL de run_turn y la guarda G1 reventaba el turno
+                # con UnboundLocalError, 2026-12-30.)
                 _term_g5 = runtime.last_products_term or runtime.last_term or ""
                 final_text = (
                     _formatear_lista_productos(runtime.last_products, _term_g5)
