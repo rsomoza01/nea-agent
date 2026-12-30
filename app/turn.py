@@ -8615,6 +8615,40 @@ def _aviso_sin_el_producto(termino: str, runtime: Any, *, pedir_nombre: bool = T
 _RE_NOTA_DOSIS = re.compile(r"De\s+([\w.,/]+\s*(?:mg|mcg|g|ml|cc|ui))\s+no hay", re.IGNORECASE)
 
 
+def _corregir_ortografia_con_los_titulos(termino: str, prods: list[dict]) -> str:
+    """La grafía del ENCABEZADO sale de los títulos, no del mensaje del cliente.
+
+    «EMPAGLOFOZINA 25MG» encabezaba una lista de EMPAGLIFLOZINA: el cliente escribe con
+    errores y el catálogo no. Se corrige palabra por palabra contra las palabras de los
+    títulos (ratio ≥ 0.86 o prefijo común ≥ 6 letras), conservando lo que no haga falta tocar.
+    """
+    palabras_titulos: list[str] = []
+    for p in prods or []:
+        titulo = str((p or {}).get("producto") or (p or {}).get("nombre") or "")
+        palabras_titulos.extend(re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{4,}", titulo))
+    if not palabras_titulos:
+        return termino
+    salida: list[str] = []
+    for w in (termino or "").split():
+        if len(w) < 5 or re.search(r"\d", w):
+            salida.append(w)
+            continue
+        base = _normalizar_tildes(w.lower())
+        mejor, mejor_ratio = w, 0.0
+        for cand in palabras_titulos:
+            c = _normalizar_tildes(cand.lower())
+            if c == base:
+                mejor, mejor_ratio = cand, 1.0
+                break
+            ratio = difflib.SequenceMatcher(None, base, c).ratio()
+            if _prefijo_comun(base, c) >= 6:
+                ratio = max(ratio, 0.9)
+            if ratio > mejor_ratio:
+                mejor, mejor_ratio = cand, ratio
+        salida.append(mejor.upper() if mejor_ratio >= 0.86 else w)
+    return " ".join(salida)
+
+
 async def _respuesta_de_lista_larga(
     ctx: object, runtime: object, terminos: list[str]
 ) -> str:
@@ -8656,6 +8690,9 @@ async def _respuesta_de_lista_larga(
             titulo = _corregir_forma_farmaceutica(
                 _limpiar_termino_medicamento(t) or _termino_para_mostrar(t)
             ).upper()
+            # LA GRAFÍA DEL ENCABEZADO, COMO LA DEL CATÁLOGO: «EMPAGLOFOZINA 25MG» (del cliente)
+            # encabezaba una lista de EMPAGLIFLOZINA.
+            titulo = _corregir_ortografia_con_los_titulos(titulo, prods)
             grupos.append((titulo, prods))
             # LA DOSIS PEDIDA QUE NO ESTÁ SE DICE EN SU GRUPO. Sin esto la foto del tratamiento
             # («Glucoval 10 mg») mostraba solo la de 25 mg sin avisar de que la de 10 no existe:

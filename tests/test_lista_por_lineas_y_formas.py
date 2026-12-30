@@ -122,3 +122,22 @@ def test_dos_medicamentos_en_la_misma_linea_se_separan():
         "omeprazol 20mg",
         "nifedipina 30mg",
     ], terminos
+
+
+def test_el_encabezado_se_escribe_como_el_catalogo():
+    """«EMPAGLOFOZINA 25MG» (grafía del cliente) encabezaba una lista de EMPAGLIFLOZINA."""
+    from app.turn import _corregir_ortografia_con_los_titulos as f
+
+    assert f("EMPAGLOFOZINA 25MG", [{"producto": "EMPAGLIFLOZINA 25MG X 30 TAB KMPLUS"}]) == (
+        "EMPAGLIFLOZINA 25MG"
+    )
+    assert f("ATORVASTINA 40MG", [{"producto": "ATORVASTATINA 40MG X30 TAB. FERLINI"}]) == (
+        "ATORVASTATINA 40MG"
+    )
+    # lo que ya está bien no se toca
+    assert f("OMEPRAZOL 20MG", [{"producto": "OMEPRAZOL 20MG X 10CAP VO SAGA"}]) == (
+        "OMEPRAZOL 20MG"
+    )
+    assert f("SITAGLIS 50MG", [
+        {"producto": "SITAGLIPTINA+METF SITAGLIS MET 50 MG/ 500 MG X30 TAB LETI"}
+    ]) == "SITAGLIS 50MG"
