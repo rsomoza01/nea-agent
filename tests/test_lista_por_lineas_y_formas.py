@@ -101,3 +101,24 @@ def test_el_accesorio_solo_se_descarta_si_hay_otro_medicamento():
     assert _mensaje_trae_otro_medicamento(becentacir, "jeringa 250 mg")
     assert not _mensaje_trae_otro_medicamento("tienen jeringas de 5 ml?", "jeringa 5 ml")
     assert not _mensaje_trae_otro_medicamento("necesito jeringas", "jeringa")
+
+
+def test_dos_medicamentos_en_la_misma_linea_se_separan():
+    """«Atorvastina 40mg y Empaglofozina 25mg.» es UN término y la respuesta encabezaba
+    «ATORVASTINA 40MG EMPAGLOFOZINA 25MG» con «No tengo de 40 mg. Lo tengo en: 25 mg»
+    (provider 36, 2026-12-30 07:53)."""
+    from app.turn import _terminos_por_lineas
+
+    msg = (
+        "Atorvastina 40mg y Empaglofozina 25mg.\nAtorvastina 40mg,\nSitaglis 50mg,\n"
+        "Omeprazol 20mg\nNifedipina 30mg\nEmpaglofozina 25mg. Por favor económicas pero "
+        "que no sean de la India"
+    )
+    terminos = _terminos_por_lineas(msg)
+    assert terminos == [
+        "atorvastina 40mg",
+        "empaglofozina 25mg",
+        "sitaglis 50mg",
+        "omeprazol 20mg",
+        "nifedipina 30mg",
+    ], terminos

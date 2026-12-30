@@ -13167,13 +13167,29 @@ def _terminos_por_lineas(texto: str) -> list[str]:
             continue
         if len(crudo.split()) > 5:  # una frase no es una línea de lista
             continue
-        limpio = _limpiar_termino_medicamento(crudo)
-        if not limpio or limpio.lower() in _ETIQUETAS_CATEGORIA:
-            continue
-        if not _termino_es_medicamento_plausible(limpio):
-            continue
-        if limpio not in terminos:
-            terminos.append(limpio)
+        # DOS MEDICAMENTOS EN LA MISMA LÍNEA. «Atorvastina 40mg y Empaglofozina 25mg.» se
+        # tomaba como UN término: la respuesta encabezaba «ATORVASTINA 40MG EMPAGLOFOZINA
+        # 25MG» y avisaba «No tengo de 40 mg. Lo tengo en: 25 mg» — la dosis de una contra la
+        # del otro (provider 36, 2026-12-30 07:53).
+        trozos = [crudo]
+        if re.search(r"\s(?:y|e|mas|más)\s", crudo, re.IGNORECASE):
+            _partes = re.split(r"\s(?:y|e|mas|más)\s", crudo, flags=re.IGNORECASE)
+            if (
+                len(_partes) == 2
+                and all(
+                    re.search(r"\d+\s*(?:mg|mcg|gr?|ml|cc|ui)\b", x, re.IGNORECASE)
+                    for x in _partes
+                )
+            ):
+                trozos = [x.strip(" .,;") for x in _partes]
+        for trozo in trozos:
+            limpio = _limpiar_termino_medicamento(trozo)
+            if not limpio or limpio.lower() in _ETIQUETAS_CATEGORIA:
+                continue
+            if not _termino_es_medicamento_plausible(limpio):
+                continue
+            if limpio not in terminos:
+                terminos.append(limpio)
     return terminos if len(terminos) >= 2 else []
 
 
