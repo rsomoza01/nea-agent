@@ -50,4 +50,6 @@ def test_g1_no_niega_el_precio_si_la_lista_esta_en_la_conversacion():
     fuente = (Path(__file__).resolve().parents[1] / "app" / "turn.py").read_text(encoding="utf-8")
     # la guarda G1 repite las opciones antes de la plantilla
     assert '_ops = list(getattr(runtime, "last_options", None) or [])' in fuente
-    assert "from app.tools import _formatear_lista_productos\n" not in fuente
+    # y la lista se formatea con la función del módulo (un import local dentro de run_turn la
+    # volvía variable local y la guarda reventaba el turno)
+    assert "_formatear_lista_productos,  # módulo: run_turn la usa en la guarda G1" in fuente
