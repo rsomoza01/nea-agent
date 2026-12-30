@@ -4750,6 +4750,24 @@ class ToolRuntime:
         # prellenada de $190 cuando el cliente preguntaba por la ampolla de Becentacir
         # (provider 36, 2026-12-28 12:00). Solo se descarta si el mensaje trae otro
         # medicamento: «¿tienen jeringas de 5 ml?» a secas sigue siendo una consulta válida.
+        # «GOTAS PARA NEBULIZAR» NO ES UN MEDICAMENTO: es un uso, y en el catálogo esos
+        # productos se titulan «SOL. INH» / «SOL INH». Buscar «nebulizar» daba 0 y el agente
+        # contestaba «⚠️ No tengo NEBULIZAR en gotas… solo tengo el equipo nebulizador»
+        # teniendo dos soluciones para inhalación (provider 36, 2026-12-30 08:42).
+        try:
+            from app.turn import (  # noqa: PLC0415 — import local, evita el ciclo
+                _es_termino_de_nebulizar,
+                _TERMINO_NEBULIZAR,
+            )
+            if _es_termino_de_nebulizar(nombre):
+                logger.info(
+                    "buscar_medicamento: '%s' es una consulta de NEBULIZACIÓN → se busca '%s'",
+                    nombre, _TERMINO_NEBULIZAR,
+                )
+                nombre = _TERMINO_NEBULIZAR
+        except Exception:  # noqa: BLE001 — si el import falla, sigue el camino normal
+            pass
+
         # «¿CUÁNTO CUESTA LA OPCIÓN 1?» SIN LISTA VIGENTE NO ES UN MEDICAMENTO: el término
         # «opcion 1» se buscaba en el catálogo, traía ACETAMINOFEN y el backstop lo metía al
         # carrito (línea de laboratorio, 2026-12-29, justo después de un reinicio).
