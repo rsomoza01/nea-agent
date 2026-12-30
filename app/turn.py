@@ -14528,6 +14528,16 @@ def _aviso_dosis_agotada(products: list[dict[str, Any]], dosis: str) -> str:
     # decía «No tengo de 0.035 mg. Lo tengo en: 2 mg» sobre el producto que SÍ es
     # (provider 36, 2026-12-14). Si la cifra —sin decimales ni ceros a la izquierda—
     # aparece en algún título, no falta ninguna concentración.
+    # CADENA DE CIFRAS EN EL TÍTULO: «OMEGA 3,6,9 1000 MG» con el cliente pidiendo «omega 3».
+    # La cifra 3 está en el nombre como componente de la cadena, no como dosis: el aviso decía
+    # «No tengo de 3 mg. Lo tengo en: 1000 mg» sobre el producto que SÍ es (provider 36,
+    # 2026-12-29 11:51).
+    for p in products:
+        titulo_crudo = str(p.get("producto") or p.get("nombre") or p.get("title") or "")
+        for cadena in re.findall(r"\d+(?:[.,]\d+){1,}", titulo_crudo):
+            partes = {x.replace(",", ".") for x in re.split(r"[.,]", cadena)}
+            if num.replace(",", ".") in partes:
+                return ""
     _cifra = num.replace(".", "").lstrip("0")
     if _cifra and any(
         re.search(rf"(?<!\d){re.escape(_cifra)}(?!\d)", re.sub(r"[.,]", "", str(
