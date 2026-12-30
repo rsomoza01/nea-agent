@@ -1656,7 +1656,11 @@ async def run_turn(
             # asistente» teniendo las dos opciones con su precio delante (provider 36,
             # 2026-12-30 11:16). Se le repiten las opciones con su precio.
             _ops = getattr(runtime, "last_options", None) or []
-            if _ops and getattr(runtime, "opciones_frescas", False):
+            _prev_txt = getattr(getattr(runtime, "_conv", None), "last_reply_text", "") or ""
+            if _ops and (
+                getattr(runtime, "opciones_frescas", False)
+                or _mostro_lista_numerada(_prev_txt)
+            ):
                 _term_op = (
                     getattr(runtime, "last_products_term", "")
                     or getattr(runtime, "last_term", "")
