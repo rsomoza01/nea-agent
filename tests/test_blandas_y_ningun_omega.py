@@ -27,3 +27,15 @@ def test_ningun_no_forma_parte_del_nombre():
     assert _limpiar_termino_medicamento("No tienen ningún omega?") == "omega"
     assert _termino_es_medicamento_plausible("omega") is True
     assert _limpiar_termino_medicamento("ningun omega") == "omega"
+
+
+def test_la_cadena_del_titulo_no_es_una_dosis():
+    """«omega 3» contra OMEGA 3,6,9 1000 MG: el 3 está en la cadena, no es una dosis."""
+    from app.turn import _aviso_dosis_agotada
+
+    omega = [{"producto": "OMEGA 3,6,9 1000  MG X 60CAPS HERBAPLANT"}]
+    assert _aviso_dosis_agotada(omega, "3") == ""
+
+    # ...pero un decimal del título SIGUE siendo una concentración que puede faltar
+    bisop = [{"producto": f"BISOPROLOL {d} MG X 30 TAB"} for d in ("1.25", "2.5", "5")]
+    assert _aviso_dosis_agotada(bisop, "2").startswith("⚠️ No tengo de 2 mg")

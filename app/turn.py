@@ -14534,7 +14534,9 @@ def _aviso_dosis_agotada(products: list[dict[str, Any]], dosis: str) -> str:
     # 2026-12-29 11:51).
     for p in products:
         titulo_crudo = str(p.get("producto") or p.get("nombre") or p.get("title") or "")
-        for cadena in re.findall(r"\d+(?:[.,]\d+){1,}", titulo_crudo):
+        # DOS separadores o más: «3,6,9». Un decimal («2.5») NO es una cadena y sigue siendo
+        # una concentración que puede faltar.
+        for cadena in re.findall(r"\d+(?:[.,]\d+){2,}", titulo_crudo):
             partes = {x.replace(",", ".") for x in re.split(r"[.,]", cadena)}
             if num.replace(",", ".") in partes:
                 return ""
