@@ -13448,7 +13448,25 @@ def _medicamentos_enumerados(texto: str) -> list[str]:
             else x
             for x in out
         ]
-    return out
+    # «pregabalina 75» + «150 mg»: la segunda es la OTRA dosis del mismo fármaco, no un
+    # medicamento sin nombre. Se piden las dos por separado (el catálogo contestaba solo 150
+    # y avisaba «No tengo de 75 mg» teniendo las de 75).
+    _out2: list[str] = []
+    for x in out:
+        if re.fullmatch(r"\d+(?:[.,]\d+)?\s*(?:mg|mcg|ml|g|cc|ui)", x.strip()):
+            if _out2:
+                _prev = _out2[-1]
+                m = re.fullmatch(r"(.+?)\s+(\d+(?:[.,]\d+)?)\s*(mg|mcg|ml|g|cc|ui)?", _prev.strip())
+                if m:
+                    base, d1, uni = m.groups()
+                    uni = uni or re.sub(r"^\d+(?:[.,]\d+)?\s*", "", x.strip()) or "mg"
+                    d2 = re.match(r"\d+(?:[.,]\d+)?", x.strip()).group(0)
+                    _out2[-1] = f"{base} {d1} {uni}"
+                    _out2.append(f"{base} {d2} {uni}")
+                    continue
+        if x not in _out2:
+            _out2.append(x)
+    return _out2 or out
 
 
 # Palabras del MOTIVO de la consulta: no son medicamentos aunque queden en el trozo
