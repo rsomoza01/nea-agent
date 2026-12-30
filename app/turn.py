@@ -13162,7 +13162,25 @@ def _medicamentos_por_dosis(texto: str) -> list[str]:
             else x
             for x in _final
         ]
-    return _final
+    # DOSIS ALTERNATIVAS DEL MISMO FÁRMACO: «pregabalina de 75 o de 150 MG» se fundía en
+    # «pregabalina 75 150 mg», y el catálogo contestaba solo las de 150 («No tengo de 75 mg. Lo
+    # tengo en: 150 mg») teniendo las de 75 en existencia (provider 36, 2026-12-30 08:42).
+    _expandido: list[str] = []
+    for x in _final:
+        m = re.fullmatch(
+            r"(.+?)\s+(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)\s*(mg|mcg|ml|g|cc|ui)?",
+            x.strip(),
+        )
+        if m and not re.search(r"/", x):
+            base, d1, d2, uni = m.groups()
+            uni = uni or "mg"
+            for d in (d1, d2):
+                variante = f"{base} {d} {uni}"
+                if variante not in _expandido:
+                    _expandido.append(variante)
+        elif x not in _expandido:
+            _expandido.append(x)
+    return _expandido
 
 
 _INICIO_DE_ITEM = frozenset({

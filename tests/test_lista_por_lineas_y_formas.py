@@ -190,3 +190,19 @@ def test_la_lista_de_nebulizar_se_titula_para_nebulizar():
           "precio": 27.5, "precioBs": 26142.0}]
     assert _formatear_lista_productos(p, "inh").splitlines()[0] == "PARA NEBULIZAR"
     assert _formatear_lista_productos(p, "omeprazol").splitlines()[0] == "OMEPRAZOL"
+
+
+def test_dos_dosis_alternativas_se_buscan_por_separado():
+    """«pregabalina de 75 o de 150 MG» se fundía en «pregabalina 75 150 mg» y solo salían las
+    de 150 («No tengo de 75 mg. Lo tengo en: 150 mg») teniendo las de 75 en existencia."""
+    from app.turn import _medicamentos_por_dosis
+
+    msg = (
+        "Buen día.\nPrecio de la pregabalina de 75 o de 150 MG.\n"
+        "Precio de las gotas para nebulizar.\nGracias."
+    )
+    assert _medicamentos_por_dosis(msg) == [
+        "pregabalina 75 mg",
+        "pregabalina 150 mg",
+        "inh",
+    ]
