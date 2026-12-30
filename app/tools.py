@@ -298,6 +298,11 @@ _PALABRAS_FUNCIONALES = {
     "fabricante", "aclara", "aclarar", "aclare", "aclaro", "aclaran",
     "interesada", "interesado", "interesa", "interesante",
     "principio", "activo", "generico", "comercial",
+    # «No tienen ningún omega?» se buscaba como «ningun omega» → 0 resultados y el agente
+    # contestaba «⚠️ No tengo NINGÚN OMEGA?» cuando el catálogo SÍ tiene
+    # OMEGA 3,6,9 1000 MG X 60CAPS HERBAPLANT (provider 36, 2026-12-29 11:51).
+    "ningun", "ningún", "ninguna", "ninguno", "ningunos", "ningunas", "nada", "algun",
+    "algún", "alguna", "alguno", "algunos", "algunas",
     # «Favor cotizar los siguientes medicamentos» / «requiere medicinas»: el aviso salió como
     # «⚠️ No tengo REQUIERE MEDICINAS» en una cotización de ocho (provider 36, 2026-12-19 14:04).
     "requiere", "requieren", "requerimos", "necesita", "necesitan", "medicinas", "medicamentos",
@@ -874,6 +879,10 @@ _PRESENTACION = {
     # «10 Comprimidos recubiertos» dejaba «RECUBIERTOS» como medicamento y el aviso salía
     # «⚠️ No disponibles en el catálogo: RECUBIERTOS» (además de 11 s de búsqueda inútil).
     "recubierto", "recubiertos", "pelliculado", "pelliculados", "masticable", "masticables",
+    # «OMEXIL … 60 Cápsulas Blandas» dejaba «BLANDAS» como término y el agente cotizaba cinco
+    # cápsulas blandas de otra cosa (DEROVIT, CALCITROL, ANGIOFLUX) bajo el encabezado
+    # «BLANDAS» (provider 36, 2026-12-29 11:49).
+    "blanda", "blandas",
     "efervescente", "efervescentes", "liberacion", "prolongada", "prolongado", "oral",
     "jab", "sob", "sobre", "sobres", "meq", "lp", "retard",
     # Formas que el cliente añade a la MARCA y que NO identifican el fármaco.

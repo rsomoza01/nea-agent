@@ -8593,7 +8593,11 @@ def _aviso_sin_el_producto(termino: str, runtime: Any, *, pedir_nombre: bool = T
     Sin el nombre a la vista, pedirlo ayuda; si el cliente ACABA de escribirlo, repetirlo es
     no haberlo leído.
     """
-    termino = (termino or "").strip()
+    # EL AVISO SE LEE: la composición entera de una caja no cabe en un «no tengo»
+    # («⚠️ No tengo OMEXIL ÁCIDO EICOSAPENTAENOICO ÁCIDO DOCOSAHEXAENOICO 90 1200 MG ULTRA
+    # OMEGA 3 DHA 260 MG EPA 690 MG LIBERACIÓN PROLONGADA 60 CÁPSULAS BLANDAS», provider 36,
+    # 2026-12-29). Se queda con el nombre corto.
+    termino = _nombre_legible_de_falta((termino or "").strip()) if termino else ""
     if not termino:
         return (
             "⚠️ No tengo ese producto."
