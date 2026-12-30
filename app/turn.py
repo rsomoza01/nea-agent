@@ -13204,8 +13204,14 @@ _ETIQUETAS_CATEGORIA = {
 # el término «gotas» y la respuesta era «⚠️ No disponibles en el catálogo: GOTAS», con el
 # catálogo teniendo dos soluciones para inhalación (provider 36, 2026-12-30 08:42).
 _RE_NEBULIZAR = re.compile(r"\bnebuliz\w*|\binhal\w*", re.IGNORECASE)
-_TERMINO_NEBULIZAR = "sol inh"  # así lo titula el catálogo: «SOL. INH» / «SOL INH»
-_ALIAS_DE_ENCABEZADO = {"sol inh": "PARA NEBULIZAR", "sol. inh": "PARA NEBULIZAR"}
+# «inh» es el término que trae TODOS los de «SOL. INH»/«SOL INH» (bromuro de ipratropio y
+# duovent); «sol inh» solo encontraba el duovent.
+_TERMINO_NEBULIZAR = "inh"
+_ALIAS_DE_ENCABEZADO = {
+    "inh": "PARA NEBULIZAR",
+    "sol inh": "PARA NEBULIZAR",
+    "sol. inh": "PARA NEBULIZAR",
+}
 
 
 _PALABRAS_DE_NEBULIZAR = {
