@@ -1655,12 +1655,19 @@ async def run_turn(
             # «Una caja precio» recibía «no tengo un precio confirmado… te comunico con un
             # asistente» teniendo las dos opciones con su precio delante (provider 36,
             # 2026-12-30 11:16). Se le repiten las opciones con su precio.
-            _ops = getattr(runtime, "last_options", None) or []
-            _prev_txt = getattr(getattr(runtime, "_conv", None), "last_reply_text", "") or ""
-            if _ops and (
-                getattr(runtime, "opciones_frescas", False)
-                or _mostro_lista_numerada(_prev_txt)
-            ):
+            _ops = list(getattr(runtime, "last_options", None) or [])
+            if not _ops:
+                # La lista que el cliente VIO sigue en la conversación aunque este turno la
+                # haya vaciado: sus precios son del catálogo y se pueden repetir.
+                _guardadas = getattr(getattr(runtime, "_conv", None), "last_options", None)
+                if isinstance(_guardadas, str) and _guardadas.strip():
+                    try:
+                        _guardadas = json.loads(_guardadas)
+                    except Exception:  # noqa: BLE001
+                        _guardadas = None
+                if isinstance(_guardadas, list):
+                    _ops = list(_guardadas)
+            if _ops:
                 _term_op = (
                     getattr(runtime, "last_products_term", "")
                     or getattr(runtime, "last_term", "")
