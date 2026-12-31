@@ -14109,6 +14109,15 @@ def _es_pregunta_del_cliente(texto: str) -> bool:
     return bool(_RE_PREGUNTA_DEL_CLIENTE.search(t))
 
 
+def _precio_ve(valor: Any) -> str:
+    """Precio en formato venezolano: punto de miles, coma decimal ($1.234,50)."""
+    try:
+        n = float(valor)
+    except (TypeError, ValueError):
+        return ""
+    return f"${n:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
 def _resumen_de_opciones_por_forma(runtime: Any) -> str:
     """«tabletas (1, 2, 4), ampolla (3), gel (6), crema (9)» sobre la lista vigente.
 
@@ -14118,6 +14127,18 @@ def _resumen_de_opciones_por_forma(runtime: Any) -> str:
     opciones = getattr(runtime, "last_options", None) or []
     if not opciones or not getattr(runtime, "opciones_frescas", False):
         return ""
+    termino = (
+        getattr(runtime, "last_products_term", "") or getattr(runtime, "last_term", "") or ""
+    ).strip().upper()
+    cabecera = f"De {termino} tengo" if termino else "Tengo"
+    # UNA SOLA OPCIÓN: se dice cuál y cuánto cuesta, sin mandarlo a elegir un número.
+    if len(opciones) == 1:
+        op = opciones[0] or {}
+        nombre = str(op.get("producto") or op.get("nombre") or "").strip()
+        precio = op.get("precio")
+        if nombre:
+            _precio = f" a {_precio_ve(precio)}" if isinstance(precio, (int, float)) else ""
+            return f"{cabecera}: {nombre}{_precio}. ¿Te lo aparto?"
     por_forma: dict[str, list[int]] = {}
     for i, op in enumerate(opciones, start=1):
         titulo = str((op or {}).get("producto") or (op or {}).get("nombre") or "")
@@ -14126,14 +14147,21 @@ def _resumen_de_opciones_por_forma(runtime: Any) -> str:
             continue
         por_forma.setdefault(etiqueta, []).append(i)
     if len(por_forma) < 2:
+        # VARIAS OPCIONES DE LA MISMA FORMA: se enumeran cortas con su precio.
+        partes_op = []
+        for i, op in enumerate(opciones[:3], start=1):
+            nombre = str((op or {}).get("producto") or (op or {}).get("nombre") or "").strip()
+            precio = (op or {}).get("precio")
+            if not nombre:
+                continue
+            _p = f" — {_precio_ve(precio)}" if isinstance(precio, (int, float)) else ""
+            partes_op.append(f"{i}. {nombre}{_p}")
+        if partes_op:
+            return f"{cabecera}: " + " · ".join(partes_op) + ". ¿Cuál te aparto?"
         return ""
-    termino = (
-        getattr(runtime, "last_products_term", "") or getattr(runtime, "last_term", "") or ""
-    ).strip().upper()
     partes = ", ".join(
         f"{forma} ({', '.join(str(n) for n in nums)})" for forma, nums in por_forma.items()
     )
-    cabecera = f"De {termino} tengo" if termino else "Tengo"
     return f"{cabecera}: {partes}. ¿Cuál te sirve? Dime el número y te lo aparto."
 
 

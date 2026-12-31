@@ -103,3 +103,21 @@ def test_el_color_y_el_trae_no_son_medicamentos():
     assert _limpiar_termino_medicamento("caja blanca con verde") == ""
     # el nombre que SÍ lleva color en el catálogo conserva su sustantivo
     assert _limpiar_termino_medicamento("pericraneal verde 21g") == "pericraneal 21g"
+
+
+def test_el_resumen_de_opciones_dice_cual_y_cuanto():
+    """Con UNA opción el anti-repetición ya no manda a «respóndeme el número de la opción»."""
+    from app.turn import _precio_ve, _resumen_de_opciones_por_forma
+
+    assert _precio_ve(22.7) == "$22,70"
+    assert _precio_ve(1234.5) == "$1.234,50"
+
+    class R:
+        last_term = "crisomet"
+        opciones_frescas = True
+        last_options = [
+            {"producto": "SITAGLIPTINA+METF CRISOMET 50MG/850 MG X 30 TAB FARMA", "precio": 22.7}
+        ]
+
+    texto = _resumen_de_opciones_por_forma(R())
+    assert "CRISOMET" in texto and "$22,70" in texto and "¿Te lo aparto?" in texto
