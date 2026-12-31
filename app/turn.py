@@ -8062,6 +8062,20 @@ def _titulo_sin_numero_ausente(texto: str) -> str:
             num_n = num.replace(",", ".")
             if num_n in productos:
                 continue
+            # «INSULINA 70/30» con 70 inexistente: se quita la RELACIÓN completa (70/30), no
+            # solo el número — el encabezado salía «INSULINA/30» (provider 36, 2026-12-31).
+            _ratio = re.search(
+                rf"(?<![\w.,]){re.escape(num)}\s*/\s*\d+(?![\w.,])"
+                rf"|(?<![\w.,])\d+\s*/\s*{re.escape(num)}(?![\w.,])",
+                ln,
+            )
+            if _ratio:
+                logger.info(
+                    "título sin la relación inexistente: quito %s de %r",
+                    _ratio.group(0), ln.strip()[:40],
+                )
+                lineas[i] = re.sub(re.escape(_ratio.group(0)), "", ln, count=1).strip(" -–,:.*")
+                return "\n".join(lineas)
             logger.info("título sin el número inexistente: quito %s de %r", num, ln.strip()[:40])
             lineas[i] = re.sub(
                 rf"\s*(?<![\w.,]){re.escape(num)}(?![\w.,])", "", ln, count=1

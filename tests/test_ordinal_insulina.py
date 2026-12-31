@@ -69,3 +69,21 @@ def test_la_jeringa_de_insulina_es_accesorio():
     # la jeringa como PRESENTACIÓN no convierte el producto en accesorio
     assert _es_producto_accesorio("SEMAVIC (SEMAGLUTIDA) 0.25MG/0.19ML JERINGA PRELLENADA") is False
     assert _es_solo_accesorio_de_aplicacion("jeringa") is True
+
+
+def test_el_filtro_de_accesorios_respeta_la_consulta_de_accesorio():
+    from app.tools import _quitar_accesorios_no_pedidos
+
+    prods = [
+        {"nombre": "JERINGA 1ML INSULINA GDG", "precio": 0.17},
+        {"nombre": "INSULINA INSULEX R 100U/ML", "precio": 20.0},
+        {"nombre": "INSULINA LANTUS 100U/ML GLARGINA X1", "precio": 20.0},
+    ]
+    assert [p["nombre"] for p in _quitar_accesorios_no_pedidos(prods, "insulina 70/30")] == [
+        "INSULINA INSULEX R 100U/ML",
+        "INSULINA LANTUS 100U/ML GLARGINA X1",
+    ]
+    # el accesorio pedido sí se busca
+    assert len(_quitar_accesorios_no_pedidos(prods, "jeringa 5 ml")) == 3
+    # si solo hay accesorio, no se vacía la lista
+    assert len(_quitar_accesorios_no_pedidos(prods[:1], "insulina 70/30")) == 1

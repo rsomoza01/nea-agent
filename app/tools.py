@@ -2051,6 +2051,38 @@ def _filtrar_accesorios(products: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [p for p in products if not _es_accesorio_medico(p)]
 
 
+def _quitar_accesorios_no_pedidos(
+    products: list[dict[str, Any]], termino: str
+) -> list[dict[str, Any]]:
+    """Fuera los productos que son SOLO accesorio cuando el cliente no pidió el accesorio.
+
+    «insulina 70/30» traía JERINGA 1ML INSULINA GDG como opción 1 (el título lleva
+    «insulina» y el catálogo es difuso): provider 36, 2026-12-31 12:24. Si el término ES el
+    accesorio («jeringa 5 ml») no se toca. Si al quitarlos no queda nada, se devuelve la
+    lista original: mejor una lista con accesorio que ninguna.
+    """
+    if not products:
+        return products
+    from app.turn import (  # noqa: PLC0415 — import local para evitar el ciclo
+        _es_producto_accesorio,
+        _es_solo_accesorio_de_aplicacion,
+    )
+    if _es_solo_accesorio_de_aplicacion(termino):
+        return products
+    sin = [
+        p
+        for p in products
+        if not _es_producto_accesorio(str(p.get("nombre") or p.get("producto") or ""))
+    ]
+    if not sin or len(sin) == len(products):
+        return products
+    logger.info(
+        "buscar_medicamento: '%s' — %d accesorio(s) descartado(s) de la lista",
+        termino, len(products) - len(sin),
+    )
+    return sin
+
+
 def _extraer_dosis(texto: str) -> str:
     """Extrae la dosis ("40 mg", "500 mg", "120 ml") de un término de medicamento.
 
@@ -5492,25 +5524,8 @@ class ToolRuntime:
 
         # EL ACCESORIO NO ES EL MEDICAMENTO. «insulina 70/30» traía JERINGA 1ML INSULINA
         # como opción 1 de la lista (provider 36, 2026-12-31 12:24): la jeringa lleva la
-        # palabra «insulina» en el título y el catálogo es difuso por diseño. Se descartan
-        # los productos que son SOLO accesorio salvo que el cliente pida el accesorio
-        # («¿tienen jeringas de 5 ml?» sigue funcionando: ahí el término ES el accesorio).
-        from app.turn import (  # noqa: PLC0415 — import local para evitar el ciclo
-            _es_producto_accesorio,
-            _es_solo_accesorio_de_aplicacion,
-        )
-        if products and not _es_solo_accesorio_de_aplicacion(nombre):
-            _sin_acc = [
-                p
-                for p in products
-                if not _es_producto_accesorio(str(p.get("nombre") or p.get("producto") or ""))
-            ]
-            if _sin_acc and len(_sin_acc) != len(products):
-                logger.info(
-                    "buscar_medicamento: '%s' — %d accesorio(s) descartado(s) de la lista",
-                    nombre, len(products) - len(_sin_acc),
-                )
-                products = _sin_acc
+        # palabra «insulina» en el título y el catálogo es difuso por diseño.
+        products = _quitar_accesorios_no_pedidos(products, nombre)
 
         # ¿EL TÉRMINO ES UN LABORATORIO Y NO UN MEDICAMENTO? (ver el docstring)
         # Va ANTES de cualquier recuperación: no hay nada que recuperar, el cliente no
@@ -6532,7 +6547,9 @@ class ToolRuntime:
                     # SOLO dedupe por NOMBRE, no por presentación: DI-EUDRIN y GENVEN son
                     # dos marcas de 12.5 mg x30 y `_dedupe_por_presentacion` se quedaba con la
                     # más barata —justo la que ya estaba— y el añadido desaparecía.
-                    products = _dedupe_por_nombre(list(products) + _nuevos)
+                    products = _quitar_accesorios_no_pedidos(
+                        _dedupe_por_nombre(list(products) + _nuevos), nombre
+                    )
 
         # ACOTAR A LA FORMA QUE PIDIÓ (suspensión, tabletas, gotas, crema…). Va aquí, en
         # el punto único de la búsqueda, para que TODOS los caminos lo hereden: el LLM
