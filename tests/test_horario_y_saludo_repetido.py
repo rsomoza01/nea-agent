@@ -18,6 +18,7 @@ from app.turn import (  # noqa: E402
     MENSAJE_SALUDO_OTRA_VEZ,
     _pregunta_por_horario,
     _respuesta_horario,
+    _respuesta_horario_corto,
 )
 
 
@@ -41,6 +42,17 @@ def test_la_repregunta_por_la_hora_es_horario():
                   "hasta las 7 trabajan?", "están abiertos hoy?", "abren hoy?",
                   "trabajan hoy?"):
         assert _pregunta_por_horario(texto), texto
+
+
+def test_la_repregunta_del_horario_contesta_corto():
+    # Ya se dio el horario y el cliente vuelve a preguntar: se confirma sin repetir
+    # dirección ni «¿Te ayudo con algo más?».
+    corto = _respuesta_horario_corto("Lunes a sábado: 8:00 am - 6:00 pm. Domingos: cerrado")
+    assert "Lunes a sábado: 8:00 am - 6:00 pm" in corto
+    assert "Te ayudo con algo" not in corto
+    assert corto != _respuesta_horario(
+        "Lunes a sábado: 8:00 am - 6:00 pm. Domingos: cerrado", "Av las américas"
+    )
 
 
 def test_la_respuesta_lleva_el_horario_del_tenant():

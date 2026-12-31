@@ -523,8 +523,29 @@ async def run_turn(
             logger.warning("guard horario: el CRM no respondió", exc_info=True)
             horario, direccion = "", ""
         if horario:
-            logger.info("guard horario: respondo con el del tenant %s", provider_id)
-            texto_h = _respuesta_horario(horario, direccion)
+            # Si el horario YA se dijo en esta conversación, la repregunta se contesta corto:
+            # repetir dirección y «¿Te ayudo con algo más?» suena a robot.
+            ya_dicho = False
+            try:
+                clave = _normalizar_tildes(horario.replace("\\n", " ").strip().lower())[:40]
+                for _m in await ctx.store.recent_messages(conv.id, 8) or []:
+                    _rol = _m.get("role") if isinstance(_m, dict) else getattr(_m, "role", "")
+                    _txt = (
+                        _m.get("content") if isinstance(_m, dict) else getattr(_m, "content", "")
+                    ) or ""
+                    if _rol == "assistant" and clave and clave in _normalizar_tildes(_txt.lower()):
+                        ya_dicho = True
+                        break
+            except Exception:  # noqa: BLE001 — el guard no puede romper el turno
+                ya_dicho = False
+            logger.info(
+                "guard horario: respondo con el del tenant %s (%s)",
+                provider_id,
+                "repregunta" if ya_dicho else "primera vez",
+            )
+            texto_h = (
+                _respuesta_horario_corto(horario) if ya_dicho else _respuesta_horario(horario, direccion)
+            )
             await _send(ctx, conv.id, str(crm_conv_id), texto_h)
             await ctx.store.add_message(conv.id, "assistant", texto_h)
             return
@@ -14752,6 +14773,12 @@ def _respuesta_horario(horario: str, direccion: str = "") -> str:
     if direccion:
         texto += f"\n\nEstamos en {direccion.strip().rstrip('.')}."
     return texto + "\n\n¿Te ayudo con algo más?"
+
+
+def _respuesta_horario_corto(horario: str) -> str:
+    """La repregunta por el horario, cuando ya se dio en la conversación."""
+    lineas = (horario or "").replace("\\n", "\n").strip()
+    return f"🕐 Seguimos con el mismo horario:\n\n{lineas}"
 
 
 def _respuesta_formas_de_pago(pagos: str) -> str:
