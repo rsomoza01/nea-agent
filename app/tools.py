@@ -298,6 +298,16 @@ _PALABRAS_FUNCIONALES = {
     "fabricante", "aclara", "aclarar", "aclare", "aclaro", "aclaran",
     "interesada", "interesado", "interesa", "interesante",
     "principio", "activo", "generico", "comercial",
+    # LA DESCRIPCIÓN DEL EMPAQUE NO ES EL NOMBRE: «la que trae 10 pastillas» dejaba el término
+    # «trae» y «cripsomet 50/500mg caja blanca con verde» dejaba «blanca verde»; el aviso salía
+    # «⚠️ No disponibles en el catálogo: TRAE, BLANCA» (provider 36, 2026-12-30 18:57).
+    "trae", "traen", "viene", "vienen", "color", "colores", "cajita",
+    "blanco", "blanca", "blancos", "blancas",
+    "negro", "negra", "negros", "negras",
+    "rojo", "roja", "rojos", "rojas",
+    "verde", "verdes", "azul", "azules", "amarillo", "amarilla", "amarillos",
+    "rosado", "rosada", "morado", "morada", "gris", "grises", "celeste", "beige",
+    "transparente", "transparentes", "dorado", "dorada", "plateado", "plateada",
     # «No tienen ningún omega?» se buscaba como «ningun omega» → 0 resultados y el agente
     # contestaba «⚠️ No tengo NINGÚN OMEGA?» cuando el catálogo SÍ tiene
     # OMEGA 3,6,9 1000 MG X 60CAPS HERBAPLANT (provider 36, 2026-12-29 11:51).

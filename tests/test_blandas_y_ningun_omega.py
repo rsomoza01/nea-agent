@@ -91,3 +91,15 @@ def test_una_pregunta_de_seguimiento_no_manda_a_elegir_el_numero():
     # elegir no es preguntar
     assert _es_pregunta_del_cliente("quiero 2 cajas de la opcion 3") is False
     assert _es_pregunta_del_cliente("3") is False
+
+
+def test_el_color_y_el_trae_no_son_medicamentos():
+    """«la que trae 10 pastillas» y «caja blanca con verde» daban
+    «⚠️ No disponibles en el catálogo: TRAE, BLANCA» (provider 36, 2026-12-30 18:57)."""
+    assert _limpiar_termino_medicamento("cripsomet 50/500mg caja blanca con verde") == (
+        "cripsomet 50/500 mg"
+    )
+    assert _limpiar_termino_medicamento("la que trae 10 pastillas") == ""
+    assert _limpiar_termino_medicamento("caja blanca con verde") == ""
+    # el nombre que SÍ lleva color en el catálogo conserva su sustantivo
+    assert _limpiar_termino_medicamento("pericraneal verde 21g") == "pericraneal 21g"
