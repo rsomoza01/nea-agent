@@ -1003,6 +1003,39 @@ async def run_turn(
             )
             user_text = f"quiero 1 caja de la opción {_idx}"
 
+    # PREGUNTA POR UNA OPCIÓN DE LA LISTA CON ORDINAL («Disculpe la primera es la 70/30 ???»).
+    #
+    # Se contesta con esa opción; NO se busca «PRIMERA 70/30» en el catálogo (el registro lo
+    # resolvía a ACICLOVIR y el cliente recibía aciclovir, provider 36, 2026-12-31 12:25).
+    # Si el mensaje es una ELECCIÓN («quiero 2 cajas de la primera»), se traduce a la opción
+    # numerada que el resto del flujo ya sabe procesar.
+    if farmacia and runtime.last_options:
+        _ord = _opcion_por_ordinal(_texto_cliente_sin_marcadores(user_text) or "", runtime.last_options)
+        if _ord and not re.search(
+            r"\b(?:quiero|dame|deme|aparta|apartame|agrega|agregame|agregar|me\s+llevo|"
+            r"env[ií]ame|manda|mandame|reserva|reservame)\b",
+            _normalizar_tildes((user_text or "").lower()),
+        ):
+            _n_ord, _extra_ord = _ord
+            if _es_pregunta_por_ordinal(_texto_cliente_sin_marcadores(user_text) or ""):
+                _texto_ord = _respuesta_opcion_por_ordinal(
+                    _n_ord, runtime.last_options, _extra_ord
+                )
+                logger.info(
+                    "pregunta por ORDINAL: la opción %d es '%s' — se contesta sin buscar «%s»",
+                    _n_ord, runtime.last_options[_n_ord - 1].get("producto"), user_text[:40],
+                )
+                await _send(ctx, runtime._conv.id, runtime._crm_conv_id, _texto_ord)
+                await ctx.store.add_message(runtime._conv.id, "assistant", _texto_ord)
+                return None
+            if _extra_ord:
+                logger.info(
+                    "el cliente señala la opción %d por ORDINAL — se resuelve como "
+                    "'opción %d' (comparaba: %s)",
+                    _n_ord, _n_ord, _extra_ord[:4],
+                )
+                user_text = f"quiero 1 caja de la opción {_n_ord}"
+
     # EL LOCAL ESTÁ CERRADO (el cliente está afuera). Se atiende con un mensaje honesto y
     # handoff: nunca se le dice que "debería estar abierta".
     if farmacia and _RE_REPORTA_CERRADO.search(_texto_cliente_sin_marcadores(user_text) or ""):
@@ -11045,6 +11078,96 @@ _RE_PRECIO_ELEGIDO = re.compile(
 )
 
 
+# «Disculpe la primera es la 70/30 ???» — el cliente señala una opción de la lista que
+# tiene delante con un ORDINAL y pregunta si es la que busca. Antes eso se buscaba en el
+# catálogo: «PRIMERA 70/30» → el registro lo resolvía a ACICLOVIR y el cliente recibía una
+# lista de aciclovir sin haberlo pedido (provider 36, 2026-12-31 12:25).
+_ORDINALES_DE_LISTA = {
+    "primer": 1, "primera": 1, "primero": 1,
+    "segunda": 2, "segundo": 2,
+    "tercera": 3, "tercero": 3,
+    "cuarta": 4, "cuarto": 4,
+    "quinta": 5, "quinto": 5,
+    "sexta": 6, "sexto": 6,
+    "septima": 7, "septimo": 7,
+    "octava": 8, "octavo": 8,
+    "novena": 9, "noveno": 9,
+    "decima": 10, "decimo": 10,
+    "ultima": -1, "ultimo": -1,
+}
+
+# Palabras que NO forman parte de la comparación («la primera ES LA 70/30»).
+_RE_FUNCIONAL_COMPARACION = re.compile(
+    r"^(?:la|el|lo|los|las|un|una|es|son|sera|seran|esa|ese|eso|esta|este|esto|del|de|"
+    r"que|cual|cuales|y|o|a|al|en|con|por|para|mi|mis|su|sus|si|no|pero|disculpe|"
+    r"disculpa|perdon|oiga|mire|verdad|cierto|entonces|opcion|numero|favor|porfa|"
+    r"gracias|hola|buenas|buenos|dias|tardes|noches)$"
+)
+
+
+def _opcion_por_ordinal(
+    texto: str, opciones: list[dict[str, Any]] | None
+) -> tuple[int, list[str]] | None:
+    """(número de opción, palabras que el cliente compara) si habla de la lista por ordinal.
+
+    Devuelve None cuando no hay ordinal, cuando la lista está vacía o cuando el número se
+    sale de la lista. Las palabras de la comparación sirven para contestar «no, la 1 es…».
+    """
+    if not opciones or not texto:
+        return None
+    t = _normalizar_tildes(texto.lower())
+    palabras = re.findall(r"[a-z0-9]+(?:/[a-z0-9]+)*", t)
+    idx = None
+    for w in palabras:
+        if w in _ORDINALES_DE_LISTA:
+            idx = _ORDINALES_DE_LISTA[w]
+            break
+    if idx is None:
+        return None
+    if idx == -1:
+        idx = len(opciones)
+    if idx < 1 or idx > len(opciones):
+        return None
+    extra = [
+        w for w in palabras
+        if w not in _ORDINALES_DE_LISTA
+        and not _RE_FUNCIONAL_COMPARACION.match(w)
+        and len(w) >= 2
+    ]
+    return idx, extra
+
+
+def _es_pregunta_por_ordinal(texto: str) -> bool:
+    """¿Pregunta por una opción (en vez de elegirla)? «la primera es la 70/30?»."""
+    t = _normalizar_tildes((texto or "").lower())
+    if not t:
+        return False
+    if "?" in (texto or "") or t.startswith(("es ", "disculpe", "disculpa", "perdon")):
+        return True
+    return bool(re.search(r"\b(?:es|son|sera|seran)\s+(?:la|el|lo|los|las)\b", t))
+
+
+def _respuesta_opcion_por_ordinal(
+    idx: int, opciones: list[dict[str, Any]], extra: list[str]
+) -> str:
+    """Contesta por la opción señalada, y corrige si el cliente la confunde con otra cosa."""
+    op = opciones[idx - 1] or {}
+    titulo = str(op.get("producto") or op.get("nombre") or "").strip()
+    precio = _precio_ve(op.get("precio")) if op.get("precio") is not None else ""
+    titulo_tokens = set(re.findall(r"[a-z0-9]+(?:/[a-z0-9]+)*", _normalizar_tildes(titulo.lower())))
+    # ¿El cliente la está confundiendo con otra cosa? («es la 70/30?»). «100u» casa con
+    # «100U/ML»: se compara por prefijo para no negar una coincidencia real.
+    sobran = [
+        w
+        for w in extra
+        if not any(w == tk or tk.startswith(w) or w.startswith(tk) for tk in titulo_tokens)
+    ]
+    linea = f"la opción {idx} es {titulo}" + (f" ({precio})" if precio else "")
+    if sobran:
+        return f"No, {linea}. ¿Te sirve esa?"
+    return f"Sí, {linea}. ¿Te la aparto?"
+
+
 def _opcion_por_precio(texto: str, opciones: list[dict[str, Any]] | None) -> int | None:
     """Número de opción (1-based) que coincide con el precio que dijo el cliente.
 
@@ -13120,6 +13243,20 @@ def _mensaje_trae_otro_medicamento(mensaje: str, termino: str) -> bool:
     }
     # «agua»/«jeringa»/«aguja» son accesorios: no cuentan como el otro medicamento.
     return any(w not in _ACCESORIOS_DE_APLICACION for w in resto)
+
+
+def _es_producto_accesorio(titulo: str) -> bool:
+    """¿El PRODUCTO es el accesorio? («JERINGA 1ML INSULINA GDG»).
+
+    Se mira la PRIMERA palabra del título —el sustantivo del producto—: si es un accesorio
+    de aplicación (jeringa, aguja, agua…), el producto ES el accesorio aunque el título
+    mencione el fármaco. «SEMAVIC (SEMAGLUTIDA) … JERINGA PRELLENADA» no lo es: ahí la
+    jeringa es la presentación del medicamento.
+    """
+    palabras = re.findall(r"[a-z0-9]+", _normalizar_tildes((titulo or "").lower()))
+    if not palabras:
+        return False
+    return palabras[0] in _ACCESORIOS_DE_APLICACION
 
 
 def _es_solo_accesorio_de_aplicacion(termino: str) -> bool:

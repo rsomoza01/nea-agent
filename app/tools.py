@@ -5490,6 +5490,28 @@ class ToolRuntime:
                 nombre, antes - len(products), antes,
             )
 
+        # EL ACCESORIO NO ES EL MEDICAMENTO. «insulina 70/30» traía JERINGA 1ML INSULINA
+        # como opción 1 de la lista (provider 36, 2026-12-31 12:24): la jeringa lleva la
+        # palabra «insulina» en el título y el catálogo es difuso por diseño. Se descartan
+        # los productos que son SOLO accesorio salvo que el cliente pida el accesorio
+        # («¿tienen jeringas de 5 ml?» sigue funcionando: ahí el término ES el accesorio).
+        from app.turn import (  # noqa: PLC0415 — import local para evitar el ciclo
+            _es_producto_accesorio,
+            _es_solo_accesorio_de_aplicacion,
+        )
+        if products and not _es_solo_accesorio_de_aplicacion(nombre):
+            _sin_acc = [
+                p
+                for p in products
+                if not _es_producto_accesorio(str(p.get("nombre") or p.get("producto") or ""))
+            ]
+            if _sin_acc and len(_sin_acc) != len(products):
+                logger.info(
+                    "buscar_medicamento: '%s' — %d accesorio(s) descartado(s) de la lista",
+                    nombre, len(products) - len(_sin_acc),
+                )
+                products = _sin_acc
+
         # ¿EL TÉRMINO ES UN LABORATORIO Y NO UN MEDICAMENTO? (ver el docstring)
         # Va ANTES de cualquier recuperación: no hay nada que recuperar, el cliente no
         # nombró un fármaco. Sin esto, 'calox' devolvía 21 productos de esa marca como
