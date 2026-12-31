@@ -10795,6 +10795,31 @@ async def _prevuelo_principio_activo(
         return "", []
     d = datos[0]
     term = d["term"]
+    # ANTES DE SUSTITUIR POR PRINCIPIO ACTIVO: ¿la MARCA está en el catálogo aunque el término
+    # traiga una dosis que no existe o un typo? «cripsomet 50/500 mg» no se encontraba (el
+    # catálogo tiene CRISOMET 50/850) y el registro lo resolvía a GABAPENTIN — una colisión de
+    # marcas real: el INHRR tiene «crisomet 300 mg capsulas» de gabapentina — así que el agente
+    # contestaba «Es GABAPENTIN» teniendo el CRISOMET de sitagliptina+metformina en el
+    # catálogo (provider 36, 2026-12-30 18:57).
+    _marca_sola = next(
+        (
+            w for w in re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{4,}", term or "")
+        ),
+        "",
+    )
+    if _marca_sola:
+        try:
+            _por_marca = await ctx.crm.get_products(provider_id, q=_marca_sola, limit=20)
+            from app.relevancia import filtrar_relevantes as _filtrar
+            _cand_marca = _dedupe_por_nombre(_por_marca.get("products") or [])
+            if _filtrar(_marca_sola, _cand_marca, permitir_typo=True):
+                logger.info(
+                    "pre-vuelo: la marca '%s' SÍ está en el catálogo (buscada sola) — "
+                    "no se sustituye por %s", _marca_sola, d.get("pas"),
+                )
+                return "", []
+        except Exception:  # noqa: BLE001 — si falla, sigue el camino normal
+            pass
     # ¿La MARCA está en el catálogo? Si está, manda el camino normal (precio y presentaciones
     # de lo que pidió, sin sustituir nada).
     try:
