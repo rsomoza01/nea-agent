@@ -29,8 +29,18 @@ def test_el_horario_se_reconoce():
 
 def test_una_consulta_de_medicamento_no_es_horario():
     for texto in ("tienen omeprazol 20 mg", "precio del losartan", "buenos dias",
-                  "el envase no abre facil"):
+                  "el envase no abre facil", "precio de la metformina hasta 850 mg",
+                  "hasta las 6 pastillas me llevo", "necesito 2 cajas de omeprazol"):
         assert not _pregunta_por_horario(texto), texto
+
+
+def test_la_repregunta_por_la_hora_es_horario():
+    # El cliente ya oyó el horario y confirma: «Pero hoy estarán hasta las 6?» buscó
+    # PERO HOY ESTARÁN HASTA 6? en el catálogo y escaló a una persona (2026-12-31 08:59).
+    for texto in ("Pero hoy estarán hasta las 6?", "cierran a las 6?",
+                  "hasta las 7 trabajan?", "están abiertos hoy?", "abren hoy?",
+                  "trabajan hoy?"):
+        assert _pregunta_por_horario(texto), texto
 
 
 def test_la_respuesta_lleva_el_horario_del_tenant():

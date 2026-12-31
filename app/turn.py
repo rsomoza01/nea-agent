@@ -14704,8 +14704,17 @@ _RE_PREGUNTA_HORARIO = re.compile(
     r"\b(?:horarios?|"
     r"a\s+qu[eé]\s+horas?|"
     r"hasta\s+qu[eé]\s+horas?|"
-    r"qu[eé]\s+horas?\s+(?:abren|cierran|atienden|tienen)|"
-    r"(?:abren|abre|cierran|cierra|atienden)\s+(?:hoy|ahora|manana|luego|despues)\b|"
+    r"qu[eé]\s+horas?\s+(?:abren|cierran|atienden|tienen|trabajan)|"
+    r"(?:abren|abre|cierran|cierra|atienden|trabajan)\s+"
+    r"(?:hoy|ahora|manana|luego|despues)\b|"
+    # «Pero hoy estarán hasta las 6?» — la REPREGUNTA por la hora concreta. El cliente ya
+    # oyó el horario y quiere confirmar que hoy se cumple: se contestó «⚠️ No tengo PERO HOY
+    # ESTARÁN HASTA 6?» y se escaló a una persona (provider 36, 2026-12-31 08:59).
+    r"hoy\s+(?:abren|cierran|atienden|trabajan|estaran|estan)\b|"
+    r"(?:estan|estaran|esta|estara)\s+hasta\s+las?\s+\d{1,2}\b|"
+    r"\bhasta\s+las?\s+\d{1,2}\b|"
+    r"\bdesde\s+las?\s+\d{1,2}\b|"
+    r"(?:abren|cierran|atienden|trabajan)\s+a\s+las?\s+\d{1,2}\b|"
     r"(?:est[aá]n?|est[aá])\s+(?:abiertos?|cerrados?)|"
     r"abiertos?\s+(?:hoy|ahora)|cerrados?\s+(?:hoy|ahora))\b",
     re.IGNORECASE,
@@ -14716,6 +14725,16 @@ def _pregunta_por_horario(texto: str) -> bool:
     """¿El cliente pregunta el HORARIO de la farmacia? (no es una consulta de catálogo)"""
     t = _normalizar_tildes((texto or "").lower())
     if not t or len(t.split()) > 12:
+        return False
+    # Una DOSIS o una CANTIDAD DE PRODUCTO manda: «hasta 6 mg», «hasta las 6 pastillas» no
+    # son preguntas de horario.
+    if re.search(r"\d+\s*(?:mg|mcg|ml|cc|gr?|ui)\b", t):
+        return False
+    if re.search(
+        r"\b(?:pastillas?|tabletas?|comprimidos?|capsulas?|cajas?|unidades?|frascos?|"
+        r"ampollas?|sobres?|blister|tarros?)\b",
+        t,
+    ):
         return False
     if _RE_PREGUNTA_HORARIO.search(t):
         return True
