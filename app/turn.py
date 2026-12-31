@@ -550,6 +550,56 @@ async def run_turn(
             await ctx.store.add_message(conv.id, "assistant", texto_h)
             return
 
+    # PREGUNTA POR UNA OPCIÓN DE LA LISTA CON ORDINAL («Disculpe la primera es la 70/30 ???»).
+    #
+    # VA ANTES DEL REGISTRO/PRE-VUELO: aquí es donde «PRIMERA 70/30» se resolvía a ACICLOVIR
+    # y el cliente recibía una lista de aciclovir sin haberlo pedido (provider 36, 2026-12-31
+    # 12:25). Si el mensaje es una ELECCIÓN («quiero 2 cajas de la primera»), se traduce a la
+    # opción numerada que el resto del flujo ya sabe procesar.
+    if farmacia:
+        _ops_ord = conv.last_options
+        if isinstance(_ops_ord, str) and _ops_ord.strip():
+            try:
+                _ops_ord = json.loads(_ops_ord)
+            except Exception:  # noqa: BLE001
+                _ops_ord = None
+        if isinstance(_ops_ord, list) and _ops_ord:
+            _at_ord = getattr(conv, "last_options_at", None)
+            if _at_ord is not None and _at_ord.tzinfo is None:
+                _at_ord = _at_ord.replace(tzinfo=timezone.utc)
+            _vigente = _at_ord is not None and (
+                datetime.now(timezone.utc) - _at_ord
+            ) <= timedelta(hours=LISTA_PRECIOS_TTL_HORAS)
+            _ord = (
+                _opcion_por_ordinal(_texto_cliente_sin_marcadores(user_text) or "", _ops_ord)
+                if _vigente
+                else None
+            )
+            _elige = bool(
+                re.search(
+                    r"\b(?:quiero|dame|deme|aparta|apartame|agrega|agregame|agregar|"
+                    r"me\s+llevo|env[ií]ame|manda|mandame|reserva|reservame)\b",
+                    _normalizar_tildes((user_text or "").lower()),
+                )
+            )
+            if _ord and not _elige:
+                _n_ord, _extra_ord = _ord
+                if _es_pregunta_por_ordinal(_texto_cliente_sin_marcadores(user_text) or ""):
+                    _texto_ord = _respuesta_opcion_por_ordinal(_n_ord, _ops_ord, _extra_ord)
+                    logger.info(
+                        "pregunta por ORDINAL: la opción %d es '%s' — se contesta sin buscar «%s»",
+                        _n_ord, _ops_ord[_n_ord - 1].get("producto"), (user_text or "")[:40],
+                    )
+                    await _send(ctx, conv.id, str(crm_conv_id), _texto_ord)
+                    await ctx.store.add_message(conv.id, "assistant", _texto_ord)
+                    return
+                if _extra_ord:
+                    logger.info(
+                        "el cliente señala la opción %d por ORDINAL — se resuelve como "
+                        "'opción %d' (comparaba: %s)", _n_ord, _n_ord, _extra_ord[:4],
+                    )
+                    user_text = f"quiero 1 caja de la opción {_n_ord}"
+
     # ── REGISTRO OFICIAL + PRE-VUELO (antes del prompt y antes del modelo) ──────────────
     #
     # Se resuelve qué pidió el cliente contra `medicamentos_inhrr`. Y si es una marca que la
@@ -1002,39 +1052,6 @@ async def run_turn(
                 _idx, runtime.last_options[_idx - 1].get("producto"),
             )
             user_text = f"quiero 1 caja de la opción {_idx}"
-
-    # PREGUNTA POR UNA OPCIÓN DE LA LISTA CON ORDINAL («Disculpe la primera es la 70/30 ???»).
-    #
-    # Se contesta con esa opción; NO se busca «PRIMERA 70/30» en el catálogo (el registro lo
-    # resolvía a ACICLOVIR y el cliente recibía aciclovir, provider 36, 2026-12-31 12:25).
-    # Si el mensaje es una ELECCIÓN («quiero 2 cajas de la primera»), se traduce a la opción
-    # numerada que el resto del flujo ya sabe procesar.
-    if farmacia and runtime.last_options:
-        _ord = _opcion_por_ordinal(_texto_cliente_sin_marcadores(user_text) or "", runtime.last_options)
-        if _ord and not re.search(
-            r"\b(?:quiero|dame|deme|aparta|apartame|agrega|agregame|agregar|me\s+llevo|"
-            r"env[ií]ame|manda|mandame|reserva|reservame)\b",
-            _normalizar_tildes((user_text or "").lower()),
-        ):
-            _n_ord, _extra_ord = _ord
-            if _es_pregunta_por_ordinal(_texto_cliente_sin_marcadores(user_text) or ""):
-                _texto_ord = _respuesta_opcion_por_ordinal(
-                    _n_ord, runtime.last_options, _extra_ord
-                )
-                logger.info(
-                    "pregunta por ORDINAL: la opción %d es '%s' — se contesta sin buscar «%s»",
-                    _n_ord, runtime.last_options[_n_ord - 1].get("producto"), user_text[:40],
-                )
-                await _send(ctx, runtime._conv.id, runtime._crm_conv_id, _texto_ord)
-                await ctx.store.add_message(runtime._conv.id, "assistant", _texto_ord)
-                return None
-            if _extra_ord:
-                logger.info(
-                    "el cliente señala la opción %d por ORDINAL — se resuelve como "
-                    "'opción %d' (comparaba: %s)",
-                    _n_ord, _n_ord, _extra_ord[:4],
-                )
-                user_text = f"quiero 1 caja de la opción {_n_ord}"
 
     # EL LOCAL ESTÁ CERRADO (el cliente está afuera). Se atiende con un mensaje honesto y
     # handoff: nunca se le dice que "debería estar abierta".
