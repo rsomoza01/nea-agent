@@ -4637,6 +4637,7 @@ class ToolRuntime:
                 "total": int(data.get("totalEquivalentes") or 0),
                 "porDosis": (data.get("presentaciones") or {}).get("porDosis") or {},
                 "alternativas": data.get("alternativas") or [],
+                "principioActivo": data.get("principioActivo") or [],
             }
         self._cache_equivalencias[clave] = info
         return info
@@ -4720,6 +4721,33 @@ class ToolRuntime:
                 or 0.2 * _valor_pedido <= _dosis_valor(d) <= 3 * _valor_pedido
             )
         ]
+        # EL AVISO ES DE ESTE FÁRMACO. El registro puede estar hablando de OTRA molécula con la
+        # misma marca: «cripsomet» → el INHRR tiene «crisomet 300 mg capsulas» (gabapentina) y
+        # el agente avisaba «también hay en 300 MG, 400 MG» debajo del CRISOMET de
+        # sitagliptina+metformina que estaba mostrando (provider 36, 2026-12-30 18:57).
+        _pas_info = [
+            _normalizar_tildes(str(p).lower())
+            for p in (info.get("principioActivo") or [])
+            if str(p).strip()
+        ]
+        if _pas_info and mostrados:
+            _titulo_mostrado = " ".join(
+                _normalizar_tildes(
+                    str(p.get("producto") or p.get("nombre") or p.get("title") or "").lower()
+                )
+                for p in mostrados
+            )
+            if not any(
+                w in _titulo_mostrado
+                for pa in _pas_info
+                for w in re.split(r"[^a-z0-9]+", pa)
+                if len(w) >= 5
+            ):
+                logger.info(
+                    "aviso de otras concentraciones: el registro dice %s pero lo mostrado no es "
+                    "esa molécula — no se avisa", info.get("principioActivo"),
+                )
+                return ""
         otras = sorted(otras, key=lambda d: por_dosis[d], reverse=True)
         if otras and dosis_ped:
             logger.info(
